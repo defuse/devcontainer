@@ -98,6 +98,9 @@ RUN git config --system init.defaultBranch main \
 
 # Global npm prefix owned by the container user, plus pnpm/yarn via corepack.
 ENV NPM_CONFIG_PREFIX=/usr/local/share/npm-global
+# Without this, the first pnpm/yarn invocation stops to ask permission to
+# download the shim and hangs anything non-interactive.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN mkdir -p /usr/local/share/npm-global \
     && chown -R $USERNAME:$USERNAME /usr/local/share/npm-global \
     && corepack enable
@@ -122,6 +125,22 @@ ENV SHELL=/bin/bash
 ENV EDITOR=vim
 ENV VISUAL=vim
 ENV PATH=/home/$USERNAME/.cargo/bin:/home/$USERNAME/.local/bin:/usr/local/share/npm-global/bin:$PATH
+
+# A login shell sources /etc/profile, which overwrites PATH wholesale and drops
+# everything the ENV above added -- so `bash -lc cargo ...` would fail even
+# though `docker exec cargo ...` works. Put it back, idempotently.
+RUN printf '%s\n' \
+      '# Restore the toolchain PATH that /etc/profile overwrites.' \
+      'for _d in /usr/local/share/npm-global/bin "$HOME/.local/bin" "$HOME/.cargo/bin"; do' \
+      '    case ":$PATH:" in' \
+      '        *":$_d:"*) ;;' \
+      '        *) PATH="$_d:$PATH" ;;' \
+      '    esac' \
+      'done' \
+      'unset _d' \
+      'export PATH' \
+      > /etc/profile.d/10-devc-path.sh \
+    && chmod 0644 /etc/profile.d/10-devc-path.sh
 
 WORKDIR /workspace
 USER $USERNAME

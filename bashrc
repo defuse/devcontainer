@@ -24,8 +24,16 @@ shopt -s globstar
 
 # --- path ------------------------------------------------------------------
 # cargo first, matching the host: rustup's shims should win over anything in
-# /usr/bin.
-export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/usr/local/share/npm-global/bin:$PATH"
+# /usr/bin. Idempotent, because the image ENV and /etc/profile.d may already
+# have added these and a doubled PATH is just noise.
+for _d in /usr/local/share/npm-global/bin "$HOME/.local/bin" "$HOME/.cargo/bin"; do
+    case ":$PATH:" in
+        *":$_d:"*) ;;
+        *) PATH="$_d:$PATH" ;;
+    esac
+done
+unset _d
+export PATH
 
 export EDITOR=vim
 export VISUAL=vim
