@@ -52,7 +52,9 @@ __devc_git_branch() {
     [ -n "$b" ] && printf '%s' "$b"
 }
 
-PS1='\[\033[0;36m\][\u@\h \W]\[\033[0m\] \[\033[0;33m\]$(__devc_git_branch)\[\033[0m\]\n\[\033[0;36m\]└─ \$\[\033[0m\] '
+# 256-colour 183, the pale purple the statusline uses for the xhigh effort
+# level. Also keeps the sandbox prompt distinct from the cyan one on the host.
+PS1='\[\033[38;5;183m\][\u@\h \W]\[\033[0m\] \[\033[0;33m\]$(__devc_git_branch)\[\033[0m\]\n\[\033[38;5;183m\]└─ \$\[\033[0m\] '
 
 case "$TERM" in
 xterm*|rxvt*)
