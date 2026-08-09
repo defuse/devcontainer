@@ -1,0 +1,104 @@
+# Devcontainer bash config. Installed as both ~/.bashrc and ~/.bash_profile so
+# login and non-login shells behave identically.
+
+# If not running interactively, don't do anything.
+case $- in
+    *i*) ;;
+      *) return;;
+esac
+
+# --- history ---------------------------------------------------------------
+# /commandhistory is a volume, so history survives container rebuilds.
+HISTCONTROL=ignorespace
+HISTSIZE=-1
+HISTFILESIZE=1000000
+[ -d /commandhistory ] && HISTFILE=/commandhistory/.bash_history
+shopt -s histappend
+PROMPT_COMMAND='history -a'
+
+# --- shell behaviour -------------------------------------------------------
+shopt -s checkwinsize
+shopt -s cdspell
+shopt -s checkjobs
+shopt -s globstar
+
+# --- path ------------------------------------------------------------------
+# cargo first, matching the host: rustup's shims should win over anything in
+# /usr/bin.
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/usr/local/share/npm-global/bin:$PATH"
+
+export EDITOR=vim
+export VISUAL=vim
+export GCC_COLORS='error=01;31:warning=01;35:note=01;36:caret=01;32:locus=01:quote=01'
+
+# --- prompt ----------------------------------------------------------------
+# [user@host dir] branch
+# └─ $
+__devc_git_branch() {
+    local b
+    b=$(git branch --show-current 2>/dev/null) || return 0
+    if [ -z "$b" ]; then
+        b=$(git rev-parse --short HEAD 2>/dev/null) || return 0
+        [ -n "$b" ] && b="detached:$b"
+    fi
+    [ -n "$b" ] && printf '%s' "$b"
+}
+
+PS1='\[\033[0;36m\][\u@\h \W]\[\033[0m\] \[\033[0;33m\]$(__devc_git_branch)\[\033[0m\]\n\[\033[0;36m\]└─ \$\[\033[0m\] '
+
+case "$TERM" in
+xterm*|rxvt*)
+    PS1="\[\e]0;\u@\h: \w\a\]$PS1"
+    ;;
+esac
+
+# --- colours and aliases ---------------------------------------------------
+if [ -x /usr/bin/dircolors ]; then
+    test -r ~/.dircolors && eval "$(dircolors -b ~/.dircolors)" || eval "$(dircolors -b)"
+    alias ls='ls --color=auto'
+fi
+alias grep='grep --color=auto'
+alias fgrep='fgrep --color=auto'
+alias egrep='egrep --color=auto'
+
+alias ll='ls -la'
+alias la='ls -A'
+alias cx='cd ../'
+alias cxx='cd ../../'
+alias cxxx='cd ../../../'
+alias cxxxx='cd ../../../../'
+alias ka='killall'
+alias dfd='df -h -t ext4 -t overlay'
+
+# Debian ships these under different names.
+command -v batcat >/dev/null 2>&1 && alias bat='batcat'
+command -v fdfind >/dev/null 2>&1 && alias fd='fdfind'
+
+# The whole point of the sandbox.
+alias yolo='claude --dangerously-skip-permissions'
+
+# --- completion and fzf ----------------------------------------------------
+if ! shopt -oq posix; then
+    if [ -f /usr/share/bash-completion/bash_completion ]; then
+        . /usr/share/bash-completion/bash_completion
+    elif [ -f /etc/bash_completion ]; then
+        . /etc/bash_completion
+    fi
+fi
+
+[ -f /usr/share/doc/fzf/examples/key-bindings.bash ] && . /usr/share/doc/fzf/examples/key-bindings.bash
+[ -f /usr/share/bash-completion/completions/fzf ] && . /usr/share/bash-completion/completions/fzf
+
+# --- firewall status -------------------------------------------------------
+# init-firewall.sh drops this marker only after it verifies egress is actually
+# restricted. No marker means the sandbox is not sandboxing.
+if [ "${DEVCONTAINER:-}" = "true" ] && [ ! -e /run/devc-firewall-ok ]; then
+    printf '\033[1;31m'
+    printf 'WARNING: the egress firewall is NOT active in this container.\n'
+    printf 'Network access is unrestricted. Check the postStart logs, or run:\n'
+    printf '  sudo /usr/local/bin/init-firewall.sh\n'
+    printf '\033[0m'
+fi
+
+# --- local overrides -------------------------------------------------------
+[ -f ~/.bashrc.local ] && . ~/.bashrc.local

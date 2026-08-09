@@ -1,0 +1,4 @@
+# Per-project setup hook, run by post-create.sh if present. Kept out of git so
+# the shared devcontainer stays identical across machines -- and so the Docker
+# layer cache is reused between projects.
+post-create.local.sh

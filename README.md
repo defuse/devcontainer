@@ -1,0 +1,85 @@
+# Devcontainer
+
+A polyglot development container with a default-deny egress firewall, intended
+for running coding agents with permission prompts turned off. Open the project
+in VS Code and choose **Dev Containers: Reopen in Container**.
+
+Nothing here depends on anything outside this directory — no prebuilt base
+image, no shared volumes, no host paths — so it is safe to commit into a
+project and share.
+
+## What's inside
+
+| | |
+|---|---|
+| Base | `node:24-trixie` (Debian 13), user `node`, workspace at `/workspace` |
+| Rust | rustup stable, `rustfmt` `clippy` `rust-src` `rust-analyzer` |
+| C/C++ | gcc, clang, lld, lldb, gdb, valgrind, cmake, ninja, make, pkg-config |
+| Ruby | ruby-full + bundler |
+| Python | python3 + venv + pipx + [uv](https://docs.astral.sh/uv/) |
+| Node | Node 24, npm, pnpm and yarn via corepack |
+| Shell | bash (not zsh), with history on a volume |
+| CLI | ripgrep, ack, fd, bat, fzf, jq, tree, htop, btop, tmux, vim, gh, delta, shellcheck, sqlite3, strace, ltrace, socat, and the usual suspects |
+| Agent | Claude Code, preinstalled |
+
+Debian names two binaries differently; the shell aliases `bat`→`batcat` and
+`fd`→`fdfind` for you. `yolo` is aliased to
+`claude --dangerously-skip-permissions`.
+
+## The firewall
+
+`init-firewall.sh` runs at every container start and sets iptables to
+default-DROP for egress, permitting only DNS, loopback, the host network, and
+the hosts in `allowed-domains.txt` (plus GitHub's published ranges). IPv6 is
+blocked outright. It verifies both directions before declaring success:
+`example.com` must be unreachable and `api.github.com` must be reachable.
+
+Two properties are deliberate and worth understanding before you change them:
+
+- **The allowlist is baked into the image and read-only at runtime.** There is
+  no command for adding a host to a running container, because anything the
+  human can run, the agent can run too — and a firewall an agent can widen is
+  not a firewall. To allow a new host, edit `allowed-domains.txt` and rebuild.
+- **`sudo` is limited to `init-firewall.sh` with no arguments.** Re-running it
+  can only reapply the same policy. There is no general-purpose sudo, so
+  installing packages mid-session means `docker exec -u root <container> ...`
+  from the host, or adding them to the `Dockerfile`.
+
+If the firewall is not active, every new shell prints a red warning. Treat that
+as "this container is not a sandbox right now".
+
+Known rough edge: hosts behind large CDNs (PyPI, crates.io) rotate their A
+records, so a fetch will occasionally hit an address that was not resolved at
+boot. `sudo /usr/local/bin/init-firewall.sh` re-resolves everything.
+
+The one thing the firewall cannot protect is this directory itself: it lives in
+the bind-mounted workspace, so an agent can edit the `Dockerfile` or the
+allowlist. Those edits only take effect on the next rebuild, which VS Code
+prompts for — but review them like any other diff.
+
+## Customising
+
+- **Per project**: add an executable `.devcontainer/post-create.local.sh`. It
+  runs unprivileged at postCreate and is gitignored, which also keeps the
+  Dockerfile byte-identical across projects so Docker reuses the layer cache.
+- **Personal tooling**: `DEVC_STATUSLINE_REPO` and `DEVC_DOTFILES_REPO` in
+  `devcontainer.json` are cloned at postCreate. Blank them out to skip. The
+  dotfiles repo is expected to contain a `vimrc` file and a `vim/` directory.
+- **Shell**: drop a `~/.bashrc.local` in the container for local overrides.
+- **Timezone**: inherited from the host `TZ`, falling back to `America/Edmonton`.
+
+Git identity is not baked in — VS Code copies your host `.gitconfig` into the
+container.
+
+## Maintaining the template
+
+The canonical copy lives in its own repository; `devc.sh` installs it into a
+project:
+
+```
+devc            # copy into ./.devcontainer
+devc <dir>      # copy into <dir>/.devcontainer
+devc --force    # overwrite an existing one
+```
+
+`devc.sh` and the template's `.git` are excluded from the copy.

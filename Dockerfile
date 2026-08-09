@@ -1,0 +1,167 @@
+FROM node:24-trixie
+
+ARG TZ=America/Edmonton
+ENV TZ="$TZ"
+ENV DEBIAN_FRONTEND=noninteractive
+ARG USERNAME=node
+
+# ---------------------------------------------------------------------------
+# System tooling, CLI utilities, and the packages the sandbox firewall needs.
+# ---------------------------------------------------------------------------
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      wget \
+      git \
+      git-delta \
+      gh \
+      openssh-client \
+      gnupg2 \
+      rsync \
+      less \
+      man-db \
+      manpages \
+      procps \
+      psmisc \
+      file \
+      bc \
+      unzip \
+      zip \
+      sudo \
+      bash-completion \
+      vim \
+      nano \
+      tmux \
+      tree \
+      htop \
+      btop \
+      ripgrep \
+      ack \
+      fd-find \
+      bat \
+      fzf \
+      jq \
+      sqlite3 \
+      shellcheck \
+      strace \
+      ltrace \
+      socat \
+      netcat-openbsd \
+      iputils-ping \
+      bind9-dnsutils \
+      iproute2 \
+      iptables \
+      ipset \
+      aggregate \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# ---------------------------------------------------------------------------
+# Compilers, debuggers, build systems, and the Ruby/Python runtimes.
+# Node comes from the base image.
+# ---------------------------------------------------------------------------
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential \
+      clang \
+      lld \
+      lldb \
+      gdb \
+      valgrind \
+      cmake \
+      ninja-build \
+      make \
+      pkg-config \
+      libssl-dev \
+      zlib1g-dev \
+      ruby-full \
+      ruby-dev \
+      python3 \
+      python3-dev \
+      python3-venv \
+      python3-pip \
+      pipx \
+    && apt-get clean && rm -rf /var/lib/apt/lists/* \
+    && gem install --no-document bundler
+
+# ---------------------------------------------------------------------------
+# Repo-wide git defaults. Deliberately no user.name/user.email: VS Code copies
+# the host .gitconfig into the container, and a committed devcontainer must not
+# hardcode one person's identity.
+# ---------------------------------------------------------------------------
+RUN git config --system init.defaultBranch main \
+    && git config --system pull.ff only \
+    && git config --system push.default simple \
+    && git config --system color.ui true \
+    && git config --system safe.directory /workspace \
+    && git config --system alias.lg "log --color --graph --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr)%C(bold blue)<%an>%Creset' --abbrev-commit" \
+    && git config --system alias.unstage "reset HEAD --" \
+    && git config --system alias.undo-commit "reset --soft HEAD^"
+
+# Global npm prefix owned by the container user, plus pnpm/yarn via corepack.
+ENV NPM_CONFIG_PREFIX=/usr/local/share/npm-global
+RUN mkdir -p /usr/local/share/npm-global \
+    && chown -R $USERNAME:$USERNAME /usr/local/share/npm-global \
+    && corepack enable
+
+# Bash history lives on a volume so it survives rebuilds.
+RUN mkdir -p /commandhistory \
+    && touch /commandhistory/.bash_history \
+    && chown -R $USERNAME:$USERNAME /commandhistory
+
+# Directories that get volumes mounted over them; they must exist and be owned
+# by the container user first, or the volume inherits root ownership.
+RUN mkdir -p /workspace \
+             /home/$USERNAME/.claude \
+             /home/$USERNAME/.cargo/registry \
+             /home/$USERNAME/.npm \
+             /home/$USERNAME/.cache/uv \
+             /home/$USERNAME/.local/bin \
+    && chown -R $USERNAME:$USERNAME /workspace /home/$USERNAME
+
+ENV DEVCONTAINER=true
+ENV SHELL=/bin/bash
+ENV EDITOR=vim
+ENV VISUAL=vim
+ENV PATH=/home/$USERNAME/.cargo/bin:/home/$USERNAME/.local/bin:/usr/local/share/npm-global/bin:$PATH
+
+WORKDIR /workspace
+USER $USERNAME
+
+# ---------------------------------------------------------------------------
+# Rust: current stable via rustup, minimal profile plus the components an IDE
+# and a normal workflow actually need.
+# ---------------------------------------------------------------------------
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+      | sh -s -- -y --no-modify-path --profile minimal \
+        -c rustfmt -c clippy -c rust-src -c rust-analyzer \
+    && rustc --version && cargo --version
+
+# uv / uvx for Python environments (Debian is PEP 668 managed, so system pip
+# installs are blocked by design).
+RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/home/node/.local/bin sh \
+    && uv --version
+
+ARG CLAUDE_CODE_VERSION=latest
+RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
+
+# ---------------------------------------------------------------------------
+# Container shell config. Anything sudo can invoke has to live in the image at
+# a root-owned path, never in the bind-mounted workspace.
+# ---------------------------------------------------------------------------
+COPY --chown=$USERNAME:$USERNAME bashrc /home/$USERNAME/.bashrc
+COPY --chown=$USERNAME:$USERNAME bashrc /home/$USERNAME/.bash_profile
+
+USER root
+COPY init-firewall.sh /usr/local/bin/init-firewall.sh
+COPY post-create.sh /usr/local/bin/devc-post-create.sh
+RUN chmod 0755 /usr/local/bin/init-firewall.sh /usr/local/bin/devc-post-create.sh \
+    && printf '%s\n' "$USERNAME ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh \"\"" \
+         > /etc/sudoers.d/devc-firewall \
+    && chmod 0440 /etc/sudoers.d/devc-firewall \
+    && visudo -cf /etc/sudoers.d/devc-firewall
+
+# Last layer on purpose: editing the allowlist for one project rebuilds only
+# this step, so every other project keeps its layer cache.
+COPY allowed-domains.txt /usr/local/share/devc/allowed-domains.txt
+RUN chmod 0444 /usr/local/share/devc/allowed-domains.txt
+
+USER $USERNAME

@@ -1,0 +1,70 @@
+{
+  "name": "${localWorkspaceFolderBasename}",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "args": {
+      "TZ": "${localEnv:TZ:America/Edmonton}",
+      "CLAUDE_CODE_VERSION": "latest"
+    }
+  },
+
+  // NET_ADMIN/NET_RAW are what let postStart install the egress firewall.
+  // Without them the container still works, but unsandboxed -- the shell says so.
+  "runArgs": [
+    "--cap-add=NET_ADMIN",
+    "--cap-add=NET_RAW",
+    "--shm-size=2g"
+  ],
+
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=delegated",
+  "workspaceFolder": "/workspace",
+  "remoteUser": "node",
+
+  // Everything is scoped to ${devcontainerId}, so this file never depends on
+  // volumes created by some other project.
+  "mounts": [
+    "source=devc-bash-history-${devcontainerId},target=/commandhistory,type=volume",
+    "source=devc-claude-${devcontainerId},target=/home/node/.claude,type=volume",
+    "source=devc-cargo-registry-${devcontainerId},target=/home/node/.cargo/registry,type=volume",
+    "source=devc-npm-cache-${devcontainerId},target=/home/node/.npm,type=volume",
+    "source=devc-uv-cache-${devcontainerId},target=/home/node/.cache/uv,type=volume"
+  ],
+
+  "containerEnv": {
+    "CLAUDE_CONFIG_DIR": "/home/node/.claude",
+    "NODE_OPTIONS": "--max-old-space-size=4096",
+
+    // Personal layer, installed at postCreate. Blank either one out to skip it.
+    "DEVC_STATUSLINE_REPO": "https://github.com/defuse/claude-statusline.git",
+    "DEVC_DOTFILES_REPO": "https://github.com/defuse/vim.git"
+  },
+
+  "postCreateCommand": "/usr/local/bin/devc-post-create.sh",
+  "postStartCommand": "sudo /usr/local/bin/init-firewall.sh || true",
+  "waitFor": "postStartCommand",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code",
+        "rust-lang.rust-analyzer",
+        "tamasfe.even-better-toml",
+        "vadimcn.vscode-lldb",
+        "ms-vscode.cpptools",
+        "ms-python.python",
+        "Shopify.ruby-lsp",
+        "timonwong.shellcheck",
+        "eamodio.gitlens"
+      ],
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash",
+        "terminal.integrated.profiles.linux": {
+          "bash": {
+            "path": "/bin/bash",
+            "icon": "terminal-bash"
+          }
+        }
+      }
+    }
+  }
+}

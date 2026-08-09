@@ -1,0 +1,52 @@
+# Hosts the sandbox is allowed to reach. One per line; '#' starts a comment.
+#
+# This file is baked into the image at /usr/local/share/devc/allowed-domains.txt
+# and is read-only at runtime *on purpose*: if the agent could edit the list it
+# could reach anywhere, and the firewall would stop being a boundary. To change
+# it, edit this file and rebuild the container.
+#
+# GitHub's published IP ranges are added automatically from api.github.com/meta.
+
+# --- Claude ----------------------------------------------------------------
+api.anthropic.com
+claude.ai
+console.anthropic.com
+statsig.anthropic.com
+statsig.com
+sentry.io
+
+# --- Node ------------------------------------------------------------------
+registry.npmjs.org
+registry.yarnpkg.com
+nodejs.org
+
+# --- Rust ------------------------------------------------------------------
+crates.io
+index.crates.io
+static.crates.io
+static.rust-lang.org
+sh.rustup.rs
+
+# --- Python ----------------------------------------------------------------
+pypi.org
+files.pythonhosted.org
+astral.sh
+
+# --- Ruby ------------------------------------------------------------------
+rubygems.org
+index.rubygems.org
+
+# --- Debian packages -------------------------------------------------------
+deb.debian.org
+security.debian.org
+
+# --- GitHub bits not covered by the meta ranges ----------------------------
+raw.githubusercontent.com
+objects.githubusercontent.com
+codeload.github.com
+
+# --- VS Code ---------------------------------------------------------------
+marketplace.visualstudio.com
+update.code.visualstudio.com
+vscode.blob.core.windows.net
+vscode.download.prss.microsoft.com
