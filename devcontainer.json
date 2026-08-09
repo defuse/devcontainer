@@ -4,6 +4,7 @@
     "dockerfile": "Dockerfile",
     "args": {
       "TZ": "${localEnv:TZ:America/Edmonton}",
+      "LOCALE": "${localEnv:LANG:en_US.UTF-8}",
       "CLAUDE_CODE_VERSION": "latest"
     }
   },

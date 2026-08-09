@@ -83,6 +83,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && gem install --no-document bundler
 
 # ---------------------------------------------------------------------------
+# Locale. Debian images generate only C and C.UTF-8, but VS Code forwards the
+# host's LANG/LC_* into the container, so bash warns on every prompt about a
+# locale that does not exist. Generate whichever one the host is using.
+# ---------------------------------------------------------------------------
+ARG LOCALE=en_US.UTF-8
+RUN apt-get update && apt-get install -y --no-install-recommends locales \
+    && apt-get clean && rm -rf /var/lib/apt/lists/* \
+    && if grep -qE "^# *${LOCALE} " /etc/locale.gen; then \
+         sed -i "s/^# *\(${LOCALE} \)/\1/" /etc/locale.gen; \
+       elif ! grep -qE "^${LOCALE} " /etc/locale.gen; then \
+         echo "${LOCALE} UTF-8" >> /etc/locale.gen; \
+       fi \
+    && locale-gen \
+    && locale -a
+# LANG only: leaving LC_ALL unset means the host's forwarded LC_* still apply.
+ENV LANG=${LOCALE}
+
+# ---------------------------------------------------------------------------
 # Repo-wide git defaults. Deliberately no user.name/user.email: VS Code copies
 # the host .gitconfig into the container, and a committed devcontainer must not
 # hardcode one person's identity.
