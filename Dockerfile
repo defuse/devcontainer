@@ -83,6 +83,36 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && gem install --no-document bundler
 
 # ---------------------------------------------------------------------------
+# Network diagnostics, database clients, and the odds and ends you expect to
+# already be on a machine. Note several of these (tcpdump, ifconfig, route,
+# arp) install into /usr/sbin, which is why the profile script below puts sbin
+# back on the PATH.
+# ---------------------------------------------------------------------------
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      net-tools \
+      traceroute \
+      iputils-tracepath \
+      mtr-tiny \
+      tcpdump \
+      telnet \
+      whois \
+      lsof \
+      default-mysql-client \
+      postgresql-client \
+      redis-tools \
+      moreutils \
+      pv \
+      ncdu \
+      entr \
+      apache2-utils \
+      git-lfs \
+      p7zip-full \
+      zstd \
+      xxd \
+      time \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# ---------------------------------------------------------------------------
 # Locale. Debian images generate only C and C.UTF-8, but VS Code forwards the
 # host's LANG/LC_* into the container, so bash warns on every prompt about a
 # locale that does not exist. Generate whichever one the host is using.
@@ -144,22 +174,6 @@ ENV EDITOR=vim
 ENV VISUAL=vim
 ENV PATH=/home/$USERNAME/.cargo/bin:/home/$USERNAME/.local/bin:/usr/local/share/npm-global/bin:$PATH
 
-# A login shell sources /etc/profile, which overwrites PATH wholesale and drops
-# everything the ENV above added -- so `bash -lc cargo ...` would fail even
-# though `docker exec cargo ...` works. Put it back, idempotently.
-RUN printf '%s\n' \
-      '# Restore the toolchain PATH that /etc/profile overwrites.' \
-      'for _d in /usr/local/share/npm-global/bin "$HOME/.local/bin" "$HOME/.cargo/bin"; do' \
-      '    case ":$PATH:" in' \
-      '        *":$_d:"*) ;;' \
-      '        *) PATH="$_d:$PATH" ;;' \
-      '    esac' \
-      'done' \
-      'unset _d' \
-      'export PATH' \
-      > /etc/profile.d/10-devc-path.sh \
-    && chmod 0644 /etc/profile.d/10-devc-path.sh
-
 WORKDIR /workspace
 USER $USERNAME
 
@@ -190,7 +204,9 @@ COPY --chown=$USERNAME:$USERNAME bashrc /home/$USERNAME/.bash_profile
 USER root
 COPY init-firewall.sh /usr/local/bin/init-firewall.sh
 COPY post-create.sh /usr/local/bin/devc-post-create.sh
-RUN chmod 0755 /usr/local/bin/init-firewall.sh /usr/local/bin/devc-post-create.sh \
+COPY profile-path.sh /etc/profile.d/10-devc-path.sh
+RUN chmod 0644 /etc/profile.d/10-devc-path.sh \
+    && chmod 0755 /usr/local/bin/init-firewall.sh /usr/local/bin/devc-post-create.sh \
     && printf '%s\n' "$USERNAME ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh \"\"" \
          > /etc/sudoers.d/devc-firewall \
     && chmod 0440 /etc/sudoers.d/devc-firewall \

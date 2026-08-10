@@ -32,6 +32,14 @@ for _d in /usr/local/share/npm-global/bin "$HOME/.local/bin" "$HOME/.cargo/bin";
         *) PATH="$_d:$PATH" ;;
     esac
 done
+# Debian keeps sbin off the PATH for non-root users, which hides ip, tcpdump,
+# ifconfig and route. Appended, so /usr/bin still wins for name collisions.
+for _d in /usr/sbin /sbin; do
+    case ":$PATH:" in
+        *":$_d:"*) ;;
+        *) PATH="$PATH:$_d" ;;
+    esac
+done
 unset _d
 export PATH
 

@@ -19,7 +19,9 @@ project and share.
 | Python | python3 + venv + pipx + [uv](https://docs.astral.sh/uv/) |
 | Node | Node 24, npm, pnpm and yarn via corepack |
 | Shell | bash (not zsh), with history on a volume |
-| CLI | ripgrep, ack, fd, bat, fzf, jq, tree, htop, btop, tmux, vim, gh, delta, shellcheck, sqlite3, strace, ltrace, socat, and the usual suspects |
+| CLI | ripgrep, ack, fd, bat, fzf, jq, tree, htop, btop, tmux, vim, gh, delta, shellcheck, sqlite3, strace, ltrace, moreutils, pv, ncdu, entr, and the usual suspects |
+| Network | netstat/ifconfig/route/arp, ss, ip, tcpdump, traceroute, mtr, telnet, nc, socat, whois, lsof, dig/host/nslookup, ab |
+| DB clients | mysql (MariaDB), psql, redis-cli, sqlite3 |
 | Agent | Claude Code, preinstalled |
 
 Debian names two binaries differently; the shell aliases `bat`→`batcat` and
