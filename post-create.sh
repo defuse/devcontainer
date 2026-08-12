@@ -69,6 +69,14 @@ fi
 log "claude settings written to $SETTINGS_FILE"
 
 # ---------------------------------------------------------------------------
+# Recover state from the in-workspace backup. This is the path taken after the
+# project is renamed or moved: the config volume is keyed by workspace path, so
+# a new path means an empty ~/.claude, but the backup travelled with the repo.
+# Runs after the statusline install, and never overwrites an existing file.
+# ---------------------------------------------------------------------------
+/usr/local/bin/devc-claude-backup.sh --restore-if-new || log "restore check failed"
+
+# ---------------------------------------------------------------------------
 # Optional dotfiles repo, expected to contain a 'vimrc' and a 'vim' directory.
 # ---------------------------------------------------------------------------
 if [ -n "$DOTFILES_REPO" ] && [ ! -e "$HOME/.vim-repo" ]; then

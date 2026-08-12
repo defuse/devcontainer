@@ -204,9 +204,11 @@ COPY --chown=$USERNAME:$USERNAME bashrc /home/$USERNAME/.bash_profile
 USER root
 COPY init-firewall.sh /usr/local/bin/init-firewall.sh
 COPY post-create.sh /usr/local/bin/devc-post-create.sh
+COPY claude-backup.sh /usr/local/bin/devc-claude-backup.sh
 COPY profile-path.sh /etc/profile.d/10-devc-path.sh
 RUN chmod 0644 /etc/profile.d/10-devc-path.sh \
     && chmod 0755 /usr/local/bin/init-firewall.sh /usr/local/bin/devc-post-create.sh \
+                  /usr/local/bin/devc-claude-backup.sh \
     && printf '%s\n' "$USERNAME ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh \"\"" \
          > /etc/sudoers.d/devc-firewall \
     && chmod 0440 /etc/sudoers.d/devc-firewall \

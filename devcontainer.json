@@ -41,7 +41,7 @@
   },
 
   "postCreateCommand": "/usr/local/bin/devc-post-create.sh",
-  "postStartCommand": "sudo /usr/local/bin/init-firewall.sh || true",
+  "postStartCommand": "sudo /usr/local/bin/init-firewall.sh || true; /usr/local/bin/devc-claude-backup.sh --start-daemon",
   "waitFor": "postStartCommand",
 
   "customizations": {

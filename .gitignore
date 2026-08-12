@@ -2,3 +2,8 @@
 # the shared devcontainer stays identical across machines -- and so the Docker
 # layer cache is reused between projects.
 post-create.local.sh
+
+# Claude state mirrored out of the container's docker volume so it survives the
+# project being renamed or moved. Credentials are excluded from it by design;
+# see claude-backup.sh.
+claude-state-backup/

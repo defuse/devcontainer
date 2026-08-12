@@ -59,6 +59,31 @@ the bind-mounted workspace, so an agent can edit the `Dockerfile` or the
 allowlist. Those edits only take effect on the next rebuild, which VS Code
 prompts for — but review them like any other diff.
 
+## Claude state
+
+`~/.claude` inside the container is a docker volume keyed by the workspace
+path. It survives rebuilds — "Rebuild Container" replaces the container, not
+the volume — but **not** a rename or move of the project, which produces a new
+key and therefore a blank config directory.
+
+So `claude-backup.sh` mirrors it into `.devcontainer/claude-state-backup/`
+every 15 minutes (`DEVC_BACKUP_INTERVAL`), gitignored, and a fresh container
+restores from it automatically at postCreate when its config directory is
+empty. The backup travels with the repo, so a rename costs you nothing but a
+re-login.
+
+**Credentials are excluded on purpose.** That is the whole reason this is a
+backup rather than just pointing `CLAUDE_CONFIG_DIR` at the workspace: a
+gitignore prevents an accidental commit, but it does nothing about
+`tar czf release.tgz .`, and an OAuth token should not leave that way. The
+trade is that restoring means re-authenticating. Transcripts and history *are*
+included, so treat the directory as you would the rest of your working tree.
+
+Manual control:
+
+    devc-claude-backup.sh              # back up now
+    devc-claude-backup.sh --restore    # copy it back, without overwriting
+
 ## Customising
 
 - **Per project**: add an executable `.devcontainer/post-create.local.sh`. It
