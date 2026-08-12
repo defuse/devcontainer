@@ -1,44 +1,17 @@
 {
   "name": "${localWorkspaceFolderBasename}",
-  "build": {
-    "dockerfile": "Dockerfile",
-    "args": {
-      "TZ": "${localEnv:TZ:America/Edmonton}",
-      "LOCALE": "${localEnv:LANG:en_US.UTF-8}",
-      "CLAUDE_CODE_VERSION": "latest"
-    }
-  },
 
-  // NET_ADMIN/NET_RAW are what let postStart install the egress firewall.
-  // Without them the container still works, but unsandboxed -- the shell says so.
-  "runArgs": [
-    "--cap-add=NET_ADMIN",
-    "--cap-add=NET_RAW",
-    "--shm-size=2g"
-  ],
-
-  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=delegated",
+  // Compose mode, so volume names can come from the gitignored .env that
+  // initializeCommand writes. See the header of docker-compose.yml.
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "dev",
   "workspaceFolder": "/workspace",
   "remoteUser": "node",
+  "shutdownAction": "stopCompose",
 
-  // Everything is scoped to ${devcontainerId}, so this file never depends on
-  // volumes created by some other project.
-  "mounts": [
-    "source=devc-bash-history-${devcontainerId},target=/commandhistory,type=volume",
-    "source=devc-claude-${devcontainerId},target=/home/node/.claude,type=volume",
-    "source=devc-cargo-registry-${devcontainerId},target=/home/node/.cargo/registry,type=volume",
-    "source=devc-npm-cache-${devcontainerId},target=/home/node/.npm,type=volume",
-    "source=devc-uv-cache-${devcontainerId},target=/home/node/.cache/uv,type=volume"
-  ],
-
-  "containerEnv": {
-    "CLAUDE_CONFIG_DIR": "/home/node/.claude",
-    "NODE_OPTIONS": "--max-old-space-size=4096",
-
-    // Personal layer, installed at postCreate. Blank either one out to skip it.
-    "DEVC_STATUSLINE_REPO": "https://github.com/defuse/claude-statusline.git",
-    "DEVC_DOTFILES_REPO": "https://github.com/defuse/vim.git"
-  },
+  // Runs on the host before anything is created: mints this project's instance
+  // id on first launch and reuses it forever after.
+  "initializeCommand": "bash \"${localWorkspaceFolder}/.devcontainer/init-instance-id.sh\"",
 
   "postCreateCommand": "/usr/local/bin/devc-post-create.sh",
   "postStartCommand": "sudo /usr/local/bin/init-firewall.sh || true; /usr/local/bin/devc-claude-backup.sh --start-daemon",

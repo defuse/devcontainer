@@ -51,10 +51,14 @@ fi
 
 mkdir -p -- "$dest"
 
-# Everything except the template's own git history and this installer.
+# Everything except the template's own git history, this installer, its test
+# harness, and any instance id belonging to the template checkout itself.
 tar -C "$SRC" -cf - \
     --exclude=.git \
     --exclude=devc.sh \
+    --exclude=tests \
+    --exclude=.env \
+    --exclude=claude-state-backup \
     . | tar -C "$dest" -xf -
 
 # Belt and braces: the copy must never carry a .git directory into a project.

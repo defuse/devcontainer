@@ -1,0 +1,59 @@
+# Compose mode exists for one reason: volume names can be substituted from the
+# .env file that init-instance-id.sh writes, which lets state survive the
+# project being renamed or moved. devcontainer.json's own substitution can only
+# read the host environment and the workspace path, so a plain build.dockerfile
+# setup keys everything to the path and loses state the moment it changes.
+#
+# .env is gitignored, so a fresh clone has no instance id, generates its own,
+# and gets its own containers and credentials.
+
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        TZ: ${TZ:-America/Edmonton}
+        LOCALE: ${LOCALE:-en_US.UTF-8}
+        CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-latest}
+
+    # The devcontainer needs a process that outlives postCreate.
+    command: sleep infinity
+    init: true
+
+    # What postStart needs to install the egress firewall. Without these the
+    # container still starts, unsandboxed, and the shell says so loudly.
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    shm_size: 2gb
+
+    environment:
+      CLAUDE_CONFIG_DIR: /home/node/.claude
+      NODE_OPTIONS: --max-old-space-size=4096
+      # Single-dash defaults, so setting these empty in .env disables them
+      # rather than falling back.
+      DEVC_STATUSLINE_REPO: ${DEVC_STATUSLINE_REPO-https://github.com/defuse/claude-statusline.git}
+      DEVC_DOTFILES_REPO: ${DEVC_DOTFILES_REPO-https://github.com/defuse/vim.git}
+      DEVC_BACKUP_INTERVAL: ${DEVC_BACKUP_INTERVAL-900}
+
+    volumes:
+      - ..:/workspace:cached
+      - bash-history:/commandhistory
+      - claude:/home/node/.claude
+      - cargo-registry:/home/node/.cargo/registry
+      - npm-cache:/home/node/.npm
+      - uv-cache:/home/node/.cache/uv
+
+# Keyed by instance rather than by path, which is the whole point.
+volumes:
+  bash-history:
+    name: devc-bash-history-${DEVC_INSTANCE}
+  claude:
+    name: devc-claude-${DEVC_INSTANCE}
+  cargo-registry:
+    name: devc-cargo-registry-${DEVC_INSTANCE}
+  npm-cache:
+    name: devc-npm-cache-${DEVC_INSTANCE}
+  uv-cache:
+    name: devc-uv-cache-${DEVC_INSTANCE}
