@@ -59,18 +59,52 @@ the bind-mounted workspace, so an agent can edit the `Dockerfile` or the
 allowlist. Those edits only take effect on the next rebuild, which VS Code
 prompts for — but review them like any other diff.
 
+## Project identity
+
+`init-instance-id.sh` runs on the host before the container is created and
+writes `.devcontainer/.env` with a `DEVC_INSTANCE` id, minted once and reused
+forever after. Compose names every volume after it.
+
+`.env` is gitignored, which is what makes the identity behave:
+
+| | |
+|---|---|
+| Rename or move the project | `.env` goes with it → same volumes, state intact |
+| Second clone of the same repo | no `.env` → new id → its own container and its own credentials |
+| Clone with `.devcontainer` committed, opened directly | id minted on first launch, no `devc` needed |
+
+Deleting `.env` starts the project over with a fresh container.
+
+**Migrating a project that predates instance ids.** Earlier versions named
+volumes `devc-claude-${devcontainerId}` — same scheme, different key — so an
+existing project can keep its state by adopting the old key as its instance id
+before the first launch:
+
+    # find the old id: the suffix of the project's existing claude volume
+    docker ps -a --filter volume=<devc-claude-...> \
+        --format '{{.Label "devcontainer.local_folder"}}'
+    echo "DEVC_INSTANCE=<that suffix>" >> .devcontainer/.env
+
+Without this the project comes up with new, empty volumes. The old ones are
+orphaned rather than deleted, so nothing is lost and this can be done later.
+
+This is why the template uses compose rather than `build.dockerfile`:
+`devcontainer.json` can only substitute from the host environment and the
+workspace path, so volumes would be keyed to the path and a rename would
+silently produce a blank `~/.claude`. Compose re-reads `.env` at up time, which
+is the one hook that lets a host-side command decide the name.
+
 ## Claude state
 
-`~/.claude` inside the container is a docker volume keyed by the workspace
-path. It survives rebuilds — "Rebuild Container" replaces the container, not
-the volume — but **not** a rename or move of the project, which produces a new
-key and therefore a blank config directory.
+`~/.claude` is a docker volume. It survives rebuilds — "Rebuild Container"
+replaces the container, not the volume — and now survives renames too, via the
+instance id above. It does not survive `docker volume rm`, `docker volume
+prune -a`, or VS Code's "Clean up Dev Containers…".
 
-So `claude-backup.sh` mirrors it into `.devcontainer/claude-state-backup/`
+So `claude-backup.sh` also mirrors it into `.devcontainer/claude-state-backup/`
 every 15 minutes (`DEVC_BACKUP_INTERVAL`), gitignored, and a fresh container
-restores from it automatically at postCreate when its config directory is
-empty. The backup travels with the repo, so a rename costs you nothing but a
-re-login.
+restores from it automatically at postCreate when its config directory has no
+session history.
 
 **Credentials are excluded on purpose.** That is the whole reason this is a
 backup rather than just pointing `CLAUDE_CONFIG_DIR` at the workspace: a
@@ -97,6 +131,28 @@ Manual control:
 
 Git identity is not baked in — VS Code copies your host `.gitconfig` into the
 container.
+
+## Tests
+
+`tests/integration.sh` drives the real Dev Containers CLI — the same `up`
+invocation "Reopen in Container" issues — through create, reopen, clone,
+rename, and recovery from a deleted volume, and checks the things that have
+regressed silently before: PATH in a login shell, no `setlocale` warnings, the
+firewall marker plus a blocked and an allowlisted host, `sudo` refusing
+arguments, the backup daemon, and gitignore actually covering `.env` and the
+backup directory.
+
+It creates containers, volumes and images, so it is built not to touch
+anything else: every resource is named after a per-run tag, volumes are removed
+only when the name carries an instance id that run generated and containers
+only by ids it recorded, no form of `prune` is ever invoked, and it snapshots
+every container, volume and image id up front to assert at the end that none of
+them disappeared.
+
+    tests/integration.sh            # ~10 minutes, most of it image builds
+    tests/integration.sh --keep     # leave the containers up for poking at
+
+The harness is excluded from what `devc.sh` copies into a project.
 
 ## Maintaining the template
 

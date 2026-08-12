@@ -43,18 +43,31 @@ bad()  { FAIL=$((FAIL+1)); FAILED_NAMES+=("$1"); printf '  %sFAIL%s %s\n' "$RED"
 check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected [$3], got [$2]"; fi; }
 
 # --------------------------------------------------------------------------
-# Locate the CLI that "Reopen in Container" uses.
+# Locate the CLI that "Reopen in Container" uses, and something to run it with.
+#
+# Deliberately never the `code` wrapper script: it strips ELECTRON_RUN_AS_NODE,
+# so instead of running the CLI it opens a GUI window per invocation. Plain
+# node cannot do that, so it is the first choice.
 # --------------------------------------------------------------------------
-CODE_BIN=${DEVC_CODE_BIN:-$(command -v code || echo /opt/visual-studio-code/code)}
 CLI=${DEVC_CLI:-$(ls -d "$HOME"/.vscode/extensions/ms-vscode-remote.remote-containers-*/dist/spec-node/devContainersSpecCLI.js 2>/dev/null | sort -V | tail -1)}
+[ -f "${CLI:-}" ] || { say "${RED}cannot find devContainersSpecCLI.js -- set DEVC_CLI${OFF}"; exit 1; }
 
-if [ ! -x "$CODE_BIN" ] || [ ! -f "${CLI:-}" ]; then
-    say "${RED}cannot find the Dev Containers CLI${OFF}"
-    say "  code binary: ${CODE_BIN:-<none>}"
-    say "  cli:         ${CLI:-<none>}"
-    say "  override with DEVC_CODE_BIN / DEVC_CLI"
-    exit 1
-fi
+RUNNER=()
+pick_runner() {
+    local cand
+    if command -v node >/dev/null 2>&1 \
+       && [ -n "$(timeout 60 node "$CLI" --version 2>/dev/null | tail -1)" ]; then
+        RUNNER=(node); return 0
+    fi
+    for cand in ${DEVC_CODE_BIN:-} /opt/visual-studio-code/code /usr/share/code/code /usr/lib/code/code; do
+        [ -x "$cand" ] || continue
+        if [ -n "$(timeout 60 env ELECTRON_RUN_AS_NODE=1 "$cand" "$CLI" --version 2>/dev/null | tail -1)" ]; then
+            RUNNER=(env ELECTRON_RUN_AS_NODE=1 "$cand"); return 0
+        fi
+    done
+    return 1
+}
+pick_runner || { say "${RED}no usable runner for the CLI (tried node and the raw electron binary)${OFF}"; exit 1; }
 
 command -v jq >/dev/null || { say "${RED}jq is required${OFF}"; exit 1; }
 docker info >/dev/null 2>&1 || { say "${RED}docker is not available${OFF}"; exit 1; }
@@ -78,11 +91,23 @@ say "protected: $(wc -l < "$WORK/before.containers") containers, $(wc -l < "$WOR
 # Run `devcontainer up` exactly as the extension does. Echoes the result JSON.
 dc_up() {
     local dir=$1 out
-    out=$(timeout 1800 env ELECTRON_RUN_AS_NODE=1 "$CODE_BIN" "$CLI" up \
+    out=$(timeout 1800 "${RUNNER[@]}" "$CLI" up \
               --workspace-folder "$dir" \
               --config "$dir/.devcontainer/devcontainer.json" 2>>"$LOG" \
           | tee -a "$LOG" | grep -o '{"outcome".*}' | tail -1)
     printf '%s' "$out"
+}
+
+# Sets UP_JSON, or gives up entirely. A CLI that returns nothing means every
+# later `up` will do the same, so stop rather than repeat the damage.
+UP_JSON=""
+run_up() {
+    UP_JSON=$(dc_up "$1")
+    if [ -z "$UP_JSON" ]; then
+        bad "devcontainer up returned no result for $(basename "$1")" "see $LOG"
+        say "  ${RED}aborting: the CLI produced no result${OFF}"
+        finish
+    fi
 }
 
 remember() {
@@ -120,7 +145,29 @@ safe_rm_volume() {
         say "  ${RED}REFUSING${OFF} to remove volume '$v' (not from this run)"
         return 1
     fi
-    docker volume rm "$v" >/dev/null 2>&1
+    local err
+    if ! err=$(docker volume rm "$v" 2>&1); then
+        say "  could not remove volume '$v': $err"
+        return 1
+    fi
+}
+
+# Drop containers *we created* that still reference $1, so the volume can be
+# deleted. A stopped container counts: docker refuses to remove a volume any
+# container still points at.
+release_volume() {
+    local vol=$1 c k ours
+    for c in $(docker ps -aq --filter "volume=$vol" 2>/dev/null); do
+        ours=0
+        for k in ${CREATED_CONTAINERS[*]:-}; do
+            case "$k" in "$c"*) ours=1 ;; esac
+        done
+        if [ "$ours" -eq 1 ]; then
+            docker rm -f "$c" >/dev/null 2>&1
+        else
+            say "  ${YELLOW}note${OFF}: ${c:0:12} also uses $vol and is not ours -- leaving it"
+        fi
+    done
 }
 
 teardown() {
@@ -202,7 +249,7 @@ check "no .env carried over"          "$([ -e "$PROJ/.devcontainer/.env" ] && ec
 head1 "2. First 'Reopen in Container' creates the container"
 ###############################################################################
 say "  (building the image on first run, this takes a while)"
-J1=$(dc_up "$PROJ"); remember "$J1" "$PROJ"
+run_up "$PROJ"; J1=$UP_JSON; remember "$J1" "$PROJ"
 C1=$(printf '%s' "$J1" | jq -r '.containerId // empty')
 ID1=$(instance_of "$PROJ")
 check "up succeeded"            "$(printf '%s' "$J1" | jq -r '.outcome // "none"')" "success"
@@ -240,7 +287,7 @@ head1 "4. Reopening keeps state"
 ###############################################################################
 if [ -n "$C1" ]; then
     dexec "$C1" "mkdir -p ~/.claude/projects/-workspace && printf '%s' '$MARKER' > ~/.claude/projects/-workspace/session.jsonl && printf '%s' '$SENTINEL' > ~/.claude/.credentials.json" >/dev/null
-    J2=$(dc_up "$PROJ"); remember "$J2" "$PROJ"
+    run_up "$PROJ"; J2=$UP_JSON; remember "$J2" "$PROJ"
     C2=$(printf '%s' "$J2" | jq -r '.containerId // empty')
     check "second up succeeded"      "$(printf '%s' "$J2" | jq -r '.outcome // "none"')" "success"
     check "same container reused"    "$C2" "$C1"
@@ -277,7 +324,7 @@ check "clone has .devcontainer"          "$([ -f "$CLONE/.devcontainer/devcontai
 check "clone has no .env (gitignored)"   "$([ -e "$CLONE/.devcontainer/.env" ] && echo y || echo n)" "n"
 check "clone has no backup (gitignored)" "$([ -e "$CLONE/.devcontainer/claude-state-backup" ] && echo y || echo n)" "n"
 
-JC=$(dc_up "$CLONE"); remember "$JC" "$CLONE"
+run_up "$CLONE"; JC=$UP_JSON; remember "$JC" "$CLONE"
 CC=$(printf '%s' "$JC" | jq -r '.containerId // empty')
 IDC=$(instance_of "$CLONE")
 check "clone up succeeded"        "$(printf '%s' "$JC" | jq -r '.outcome // "none"')" "success"
@@ -296,7 +343,7 @@ head1 "7. Renaming the project keeps its state"
 RENAMED="$WORK/${RUN_TAG}-renamed"
 [ -n "$C1" ] && docker stop "$C1" >/dev/null 2>&1
 mv "$PROJ" "$RENAMED"
-JR=$(dc_up "$RENAMED"); remember "$JR" "$RENAMED"
+run_up "$RENAMED"; JR=$UP_JSON; remember "$JR" "$RENAMED"
 CR=$(printf '%s' "$JR" | jq -r '.containerId // empty')
 check "up after rename succeeded"  "$(printf '%s' "$JR" | jq -r '.outcome // "none"')" "success"
 check "instance id survived rename" "$(instance_of "$RENAMED")" "$ID1"
@@ -311,10 +358,12 @@ head1 "8. Losing the volume recovers from the workspace backup"
 ###############################################################################
 if [ -n "$CR" ]; then
     dexec "$CR" '/usr/local/bin/devc-claude-backup.sh' >/dev/null
-    docker rm -f "$CR" >/dev/null 2>&1
+    # Both the current container and the stopped pre-rename one point at this
+    # volume, and docker will not delete a volume any container references.
+    release_volume "devc-claude-$ID1"
     if safe_rm_volume "devc-claude-$ID1"; then
         check "claude volume really gone" "$(volume_exists "devc-claude-$ID1" && echo y || echo n)" "n"
-        JV=$(dc_up "$RENAMED"); remember "$JV" "$RENAMED"
+        run_up "$RENAMED"; JV=$UP_JSON; remember "$JV" "$RENAMED"
         CV=$(printf '%s' "$JV" | jq -r '.containerId // empty')
         check "up after volume loss succeeded" "$(printf '%s' "$JV" | jq -r '.outcome // "none"')" "success"
         if [ -n "$CV" ]; then
