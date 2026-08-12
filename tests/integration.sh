@@ -246,6 +246,28 @@ check "tests/ not copied"             "$([ -e "$PROJ/.devcontainer/tests" ] && e
 check "no .env carried over"          "$([ -e "$PROJ/.devcontainer/.env" ] && echo y || echo n)" "n"
 
 ###############################################################################
+head1 "1b. devc --force upgrades in place without destroying project state"
+###############################################################################
+# .env and the backup are the two things that cannot be regenerated: one names
+# the project's volumes, the other is what restores them. An upgrade that threw
+# away both would silently take the project's whole Claude history with it.
+UPG="$WORK/${RUN_TAG}-upgrade"
+mkdir -p "$UPG"
+bash "$TEMPLATE_DIR/devc.sh" "$UPG" >/dev/null 2>&1
+printf 'DEVC_INSTANCE=deadbeef1234\n' > "$UPG/.devcontainer/.env"
+mkdir -p "$UPG/.devcontainer/claude-state-backup/projects/-workspace"
+echo 'kept' > "$UPG/.devcontainer/claude-state-backup/projects/-workspace/s.jsonl"
+echo 'hook' > "$UPG/.devcontainer/post-create.local.sh"
+echo 'STALE' > "$UPG/.devcontainer/bashrc"
+bash "$TEMPLATE_DIR/devc.sh" --force "$UPG" >/dev/null 2>&1
+check "--force keeps the instance id"      "$(sed -n 's/^DEVC_INSTANCE=//p' "$UPG/.devcontainer/.env" 2>/dev/null)" "deadbeef1234"
+check "--force keeps the state backup"     "$(cat "$UPG/.devcontainer/claude-state-backup/projects/-workspace/s.jsonl" 2>/dev/null)" "kept"
+check "--force keeps post-create.local.sh" "$(cat "$UPG/.devcontainer/post-create.local.sh" 2>/dev/null)" "hook"
+check "--force refreshes template files"   "$(grep -c STALE "$UPG/.devcontainer/bashrc" 2>/dev/null)" "0"
+check "--force leaves no staging dirs"     "$(ls -A "$UPG" | grep -c 'devc-')" "0"
+rm -rf "$UPG"
+
+###############################################################################
 head1 "2. First 'Reopen in Container' creates the container"
 ###############################################################################
 say "  (building the image on first run, this takes a while)"
