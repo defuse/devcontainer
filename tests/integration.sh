@@ -1,0 +1,329 @@
+#!/usr/bin/env bash
+#
+# Integration tests for the devcontainer template.
+#
+# Drives the real Dev Containers CLI -- the same `up` invocation VS Code's
+# "Reopen in Container" issues -- through the workflows that actually matter:
+# create, reopen, clone, rename, and recovery from a lost volume.
+#
+# SAFETY
+#
+# This script creates containers, volumes and images. It must never touch
+# anything it did not create, so:
+#
+#   * every resource it makes is named after a unique per-run tag
+#   * it removes volumes only when the name carries an instance id this run
+#     generated, and containers only by ids it recorded itself
+#   * it never runs any form of `docker prune`, and never `docker rm $(...)`
+#   * it snapshots every container, volume and image id before starting, and
+#     fails loudly at the end if any of them disappeared
+#
+# Usage: tests/integration.sh [--keep]
+#
+set -uo pipefail
+
+TEMPLATE_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+TEST_ROOT=${DEVC_TEST_ROOT:-${TMPDIR:-/tmp}/devc-integration}
+KEEP=0
+[ "${1:-}" = "--keep" ] && KEEP=1
+
+RUN_TAG="devcit$(tr -dc 'a-z0-9' </dev/urandom | head -c6)"
+WORK="$TEST_ROOT/$RUN_TAG"
+LOG="$WORK/cli.log"
+
+PASS=0; FAIL=0; FAILED_NAMES=()
+CREATED_CONTAINERS=(); CREATED_PROJECTS=(); INSTANCE_IDS=()
+
+RED=$'\033[31m'; GREEN=$'\033[32m'; YELLOW=$'\033[33m'; BOLD=$'\033[1m'; OFF=$'\033[0m'
+
+say()  { printf '%s\n' "$*"; }
+head1() { printf '\n%s== %s ==%s\n' "$BOLD" "$*" "$OFF"; }
+ok()   { PASS=$((PASS+1)); printf '  %sPASS%s %s\n' "$GREEN" "$OFF" "$1"; }
+bad()  { FAIL=$((FAIL+1)); FAILED_NAMES+=("$1"); printf '  %sFAIL%s %s\n' "$RED" "$OFF" "$1"; [ -n "${2:-}" ] && printf '       %s\n' "$2"; }
+check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected [$3], got [$2]"; fi; }
+
+# --------------------------------------------------------------------------
+# Locate the CLI that "Reopen in Container" uses.
+# --------------------------------------------------------------------------
+CODE_BIN=${DEVC_CODE_BIN:-$(command -v code || echo /opt/visual-studio-code/code)}
+CLI=${DEVC_CLI:-$(ls -d "$HOME"/.vscode/extensions/ms-vscode-remote.remote-containers-*/dist/spec-node/devContainersSpecCLI.js 2>/dev/null | sort -V | tail -1)}
+
+if [ ! -x "$CODE_BIN" ] || [ ! -f "${CLI:-}" ]; then
+    say "${RED}cannot find the Dev Containers CLI${OFF}"
+    say "  code binary: ${CODE_BIN:-<none>}"
+    say "  cli:         ${CLI:-<none>}"
+    say "  override with DEVC_CODE_BIN / DEVC_CLI"
+    exit 1
+fi
+
+command -v jq >/dev/null || { say "${RED}jq is required${OFF}"; exit 1; }
+docker info >/dev/null 2>&1 || { say "${RED}docker is not available${OFF}"; exit 1; }
+
+# --------------------------------------------------------------------------
+# Safety snapshot.
+# --------------------------------------------------------------------------
+mkdir -p "$WORK"
+docker ps -aq        | sort > "$WORK/before.containers"
+docker volume ls -q  | sort > "$WORK/before.volumes"
+docker images -q     | sort -u > "$WORK/before.images"
+say "${BOLD}devcontainer integration tests${OFF}"
+say "run tag:   $RUN_TAG"
+say "workdir:   $WORK"
+say "protected: $(wc -l < "$WORK/before.containers") containers, $(wc -l < "$WORK/before.volumes") volumes, $(wc -l < "$WORK/before.images") images"
+
+# --------------------------------------------------------------------------
+# Helpers.
+# --------------------------------------------------------------------------
+
+# Run `devcontainer up` exactly as the extension does. Echoes the result JSON.
+dc_up() {
+    local dir=$1 out
+    out=$(timeout 1800 env ELECTRON_RUN_AS_NODE=1 "$CODE_BIN" "$CLI" up \
+              --workspace-folder "$dir" \
+              --config "$dir/.devcontainer/devcontainer.json" 2>>"$LOG" \
+          | tee -a "$LOG" | grep -o '{"outcome".*}' | tail -1)
+    printf '%s' "$out"
+}
+
+remember() {
+    local json=$1 cid pid iid dir=$2
+    cid=$(printf '%s' "$json" | jq -r '.containerId // empty')
+    pid=$(printf '%s' "$json" | jq -r '.composeProjectName // empty')
+    [ -n "$cid" ] && CREATED_CONTAINERS+=("$cid")
+    [ -n "$pid" ] && CREATED_PROJECTS+=("$pid")
+    iid=$(sed -n 's/^DEVC_INSTANCE=//p' "$dir/.devcontainer/.env" 2>/dev/null | head -1)
+    if [ -n "$iid" ]; then
+        case " ${INSTANCE_IDS[*]:-} " in *" $iid "*) ;; *) INSTANCE_IDS+=("$iid") ;; esac
+    fi
+}
+
+instance_of() { sed -n 's/^DEVC_INSTANCE=//p' "$1/.devcontainer/.env" 2>/dev/null | head -1; }
+
+# Exec as the container user.
+dexec() { docker exec -u node "$1" bash -lc "$2" 2>/dev/null; }
+
+volume_exists() { docker volume inspect "$1" >/dev/null 2>&1; }
+
+# --------------------------------------------------------------------------
+# Teardown -- only ever our own resources.
+# --------------------------------------------------------------------------
+safe_rm_volume() {
+    local v=$1 ours=0 id
+    case "$v" in devc-*) ;; *) say "  ${RED}REFUSING${OFF} to remove volume '$v' (bad prefix)"; return 1 ;; esac
+    for id in ${INSTANCE_IDS[*]:-}; do
+        # An empty or short id would glob-match volumes belonging to someone
+        # else, so demand a full-length one.
+        [ "${#id}" -ge 8 ] || continue
+        case "$v" in *"$id") ours=1 ;; esac
+    done
+    if [ "$ours" -ne 1 ]; then
+        say "  ${RED}REFUSING${OFF} to remove volume '$v' (not from this run)"
+        return 1
+    fi
+    docker volume rm "$v" >/dev/null 2>&1
+}
+
+teardown() {
+    [ "$KEEP" -eq 1 ] && { say "\n--keep given, leaving $WORK and its containers in place"; return; }
+    head1 "Teardown"
+    local c p v id
+    for c in ${CREATED_CONTAINERS[*]:-}; do
+        docker rm -f "$c" >/dev/null 2>&1 && say "  removed container ${c:0:12}"
+    done
+    # Any straggler from a project we created (e.g. a rebuild made a new one).
+    for p in ${CREATED_PROJECTS[*]:-}; do
+        case "$p" in
+            "$RUN_TAG"*) ;;
+            *) say "  ${YELLOW}skipping${OFF} project '$p' (not ours)"; continue ;;
+        esac
+        for c in $(docker ps -aq --filter "label=com.docker.compose.project=$p" 2>/dev/null); do
+            docker rm -f "$c" >/dev/null 2>&1 && say "  removed container ${c:0:12} ($p)"
+        done
+    done
+    for id in ${INSTANCE_IDS[*]:-}; do
+        [ "${#id}" -ge 8 ] || continue
+        for v in $(docker volume ls -q --filter "name=$id" 2>/dev/null); do
+            safe_rm_volume "$v" && say "  removed volume $v"
+        done
+    done
+    for img in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep "^$RUN_TAG" 2>/dev/null); do
+        docker rmi "$img" >/dev/null 2>&1 && say "  untagged image $img"
+    done
+    rm -rf "$WORK"
+    say "  removed $WORK"
+}
+
+verify_nothing_lost() {
+    head1 "Safety check"
+    local lost_c lost_v lost_i
+    lost_c=$(comm -23 "$WORK/before.containers" <(docker ps -aq | sort) 2>/dev/null | wc -l)
+    lost_v=$(comm -23 "$WORK/before.volumes"    <(docker volume ls -q | sort) 2>/dev/null | wc -l)
+    lost_i=$(comm -23 "$WORK/before.images"     <(docker images -q | sort -u) 2>/dev/null | wc -l)
+    check "no pre-existing container was removed" "$lost_c" "0"
+    check "no pre-existing volume was removed"    "$lost_v" "0"
+    check "no pre-existing image was removed"     "$lost_i" "0"
+}
+
+# Safety check must run while the snapshots still exist, i.e. before teardown
+# deletes $WORK.
+finish() {
+    verify_nothing_lost
+    teardown
+    head1 "Summary"
+    say "  passed: $PASS"
+    if [ "$FAIL" -gt 0 ]; then
+        say "  ${RED}failed: $FAIL${OFF}"
+        for n in "${FAILED_NAMES[@]}"; do say "    - $n"; done
+        exit 1
+    fi
+    say "  ${GREEN}all green${OFF}"
+    exit 0
+}
+trap 'say "\n${RED}interrupted${OFF}"; verify_nothing_lost; teardown; exit 130' INT TERM
+
+SENTINEL="TEST-OAUTH-TOKEN-DO-NOT-LEAK-$RUN_TAG"
+MARKER='{"session":"'"$RUN_TAG"'"}'
+
+###############################################################################
+head1 "1. devc.sh produces a clean .devcontainer"
+###############################################################################
+PROJ="$WORK/${RUN_TAG}-main"
+mkdir -p "$PROJ"
+bash "$TEMPLATE_DIR/devc.sh" "$PROJ" >/dev/null 2>&1
+check "devcontainer.json copied"      "$([ -f "$PROJ/.devcontainer/devcontainer.json" ] && echo y || echo n)" "y"
+check "docker-compose.yml copied"     "$([ -f "$PROJ/.devcontainer/docker-compose.yml" ] && echo y || echo n)" "y"
+check "init-instance-id.sh copied"    "$([ -f "$PROJ/.devcontainer/init-instance-id.sh" ] && echo y || echo n)" "y"
+check "template .git not copied"      "$([ -e "$PROJ/.devcontainer/.git" ] && echo y || echo n)" "n"
+check "devc.sh not copied"            "$([ -e "$PROJ/.devcontainer/devc.sh" ] && echo y || echo n)" "n"
+check "tests/ not copied"             "$([ -e "$PROJ/.devcontainer/tests" ] && echo y || echo n)" "n"
+check "no .env carried over"          "$([ -e "$PROJ/.devcontainer/.env" ] && echo y || echo n)" "n"
+
+###############################################################################
+head1 "2. First 'Reopen in Container' creates the container"
+###############################################################################
+say "  (building the image on first run, this takes a while)"
+J1=$(dc_up "$PROJ"); remember "$J1" "$PROJ"
+C1=$(printf '%s' "$J1" | jq -r '.containerId // empty')
+ID1=$(instance_of "$PROJ")
+check "up succeeded"            "$(printf '%s' "$J1" | jq -r '.outcome // "none"')" "success"
+check "container id returned"   "$([ -n "$C1" ] && echo y || echo n)" "y"
+check "instance id generated"   "$([ -n "$ID1" ] && echo y || echo n)" "y"
+check "claude volume named after instance" "$(volume_exists "devc-claude-$ID1" && echo y || echo n)" "y"
+check "cargo volume named after instance"  "$(volume_exists "devc-cargo-registry-$ID1" && echo y || echo n)" "y"
+check "remote user is node"     "$(printf '%s' "$J1" | jq -r '.remoteUser // "none"')" "node"
+
+###############################################################################
+head1 "3. The container is actually usable"
+###############################################################################
+if [ -n "$C1" ]; then
+    check "login shell finds cargo"  "$(dexec "$C1" 'command -v cargo >/dev/null && echo y || echo n')" "y"
+    check "login shell finds claude" "$(dexec "$C1" 'command -v claude >/dev/null && echo y || echo n')" "y"
+    check "login shell finds uv"     "$(dexec "$C1" 'command -v uv >/dev/null && echo y || echo n')" "y"
+    check "login shell finds ip (sbin)"      "$(dexec "$C1" 'command -v ip >/dev/null && echo y || echo n')" "y"
+    check "login shell finds mysql client"   "$(dexec "$C1" 'command -v mysql >/dev/null && echo y || echo n')" "y"
+    check "no setlocale warnings"    "$(docker exec -u node "$C1" bash -lc 'true' 2>&1 | grep -c setlocale)" "0"
+    check "workspace is the project" "$(dexec "$C1" 'ls /workspace/.devcontainer/devcontainer.json >/dev/null && echo y || echo n')" "y"
+
+    head1 "3b. Firewall"
+    check "firewall marker present"  "$(dexec "$C1" '[ -e /run/devc-firewall-ok ] && echo y || echo n')" "y"
+    check "non-allowlisted host blocked" "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 8 https://example.com && echo reachable || echo blocked')" "blocked"
+    check "allowlisted host reachable"   "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 15 https://api.github.com && echo reachable || echo blocked')" "reachable"
+    check "sudo rejects arguments"       "$(dexec "$C1" 'sudo -n /usr/local/bin/init-firewall.sh --off >/dev/null 2>&1 && echo allowed || echo denied')" "denied"
+    check "no shell warning banner"      "$(docker exec -u node "$C1" bash -ic 'true' 2>&1 | grep -c 'firewall is NOT active')" "0"
+
+    head1 "3c. Backup daemon"
+    check "backup loop running" "$(dexec "$C1" 'pgrep -f "devc-claude-backup.sh --loop" >/dev/null && echo y || echo n')" "y"
+fi
+
+###############################################################################
+head1 "4. Reopening keeps state"
+###############################################################################
+if [ -n "$C1" ]; then
+    dexec "$C1" "mkdir -p ~/.claude/projects/-workspace && printf '%s' '$MARKER' > ~/.claude/projects/-workspace/session.jsonl && printf '%s' '$SENTINEL' > ~/.claude/.credentials.json" >/dev/null
+    J2=$(dc_up "$PROJ"); remember "$J2" "$PROJ"
+    C2=$(printf '%s' "$J2" | jq -r '.containerId // empty')
+    check "second up succeeded"      "$(printf '%s' "$J2" | jq -r '.outcome // "none"')" "success"
+    check "same container reused"    "$C2" "$C1"
+    check "instance id unchanged"    "$(instance_of "$PROJ")" "$ID1"
+    check "session state survived"   "$(dexec "$C1" 'cat ~/.claude/projects/-workspace/session.jsonl 2>/dev/null')" "$MARKER"
+fi
+
+###############################################################################
+head1 "5. Backup lands in the workspace without credentials"
+###############################################################################
+if [ -n "$C1" ]; then
+    dexec "$C1" '/usr/local/bin/devc-claude-backup.sh' >/dev/null
+    BK="$PROJ/.devcontainer/claude-state-backup"
+    check "backup exists on the host"     "$([ -d "$BK" ] && echo y || echo n)" "y"
+    check "session state is in the backup" "$([ -f "$BK/projects/-workspace/session.jsonl" ] && echo y || echo n)" "y"
+    check "no credentials file in backup"  "$(find "$BK" -name '.credentials.json' 2>/dev/null | wc -l)" "0"
+    check "token appears nowhere in the workspace" "$(grep -rl "$SENTINEL" "$PROJ" 2>/dev/null | wc -l)" "0"
+    check "backup is gitignored" "$(cd "$PROJ" && git init -q . >/dev/null 2>&1; git -C "$PROJ" check-ignore -q .devcontainer/claude-state-backup && echo ignored || echo tracked)" "ignored"
+    check ".env is gitignored"   "$(git -C "$PROJ" check-ignore -q .devcontainer/.env && echo ignored || echo tracked)" "ignored"
+fi
+
+###############################################################################
+head1 "6. A clone gets its own container and its own state"
+###############################################################################
+CLONE="$WORK/${RUN_TAG}-clone"
+(
+    cd "$PROJ" || exit 1
+    git init -q . >/dev/null 2>&1
+    git add -A >/dev/null 2>&1
+    git -c user.email=t@t -c user.name=t commit -qm "devcontainer" >/dev/null 2>&1
+)
+git clone -q "$PROJ" "$CLONE" >/dev/null 2>&1
+check "clone has .devcontainer"          "$([ -f "$CLONE/.devcontainer/devcontainer.json" ] && echo y || echo n)" "y"
+check "clone has no .env (gitignored)"   "$([ -e "$CLONE/.devcontainer/.env" ] && echo y || echo n)" "n"
+check "clone has no backup (gitignored)" "$([ -e "$CLONE/.devcontainer/claude-state-backup" ] && echo y || echo n)" "n"
+
+JC=$(dc_up "$CLONE"); remember "$JC" "$CLONE"
+CC=$(printf '%s' "$JC" | jq -r '.containerId // empty')
+IDC=$(instance_of "$CLONE")
+check "clone up succeeded"        "$(printf '%s' "$JC" | jq -r '.outcome // "none"')" "success"
+check "clone got a new instance id" "$([ -n "$IDC" ] && [ "$IDC" != "$ID1" ] && echo y || echo n)" "y"
+check "clone got a different container" "$([ -n "$CC" ] && [ "$CC" != "$C1" ] && echo y || echo n)" "y"
+check "clone has its own claude volume" "$(volume_exists "devc-claude-$IDC" && echo y || echo n)" "y"
+if [ -n "$CC" ]; then
+    check "clone has no session state"  "$(dexec "$CC" '[ -f ~/.claude/projects/-workspace/session.jsonl ] && echo present || echo absent')" "absent"
+    check "clone has no credentials"    "$(dexec "$CC" '[ -f ~/.claude/.credentials.json ] && echo present || echo absent')" "absent"
+fi
+check "original volume still intact"    "$(volume_exists "devc-claude-$ID1" && echo y || echo n)" "y"
+
+###############################################################################
+head1 "7. Renaming the project keeps its state"
+###############################################################################
+RENAMED="$WORK/${RUN_TAG}-renamed"
+[ -n "$C1" ] && docker stop "$C1" >/dev/null 2>&1
+mv "$PROJ" "$RENAMED"
+JR=$(dc_up "$RENAMED"); remember "$JR" "$RENAMED"
+CR=$(printf '%s' "$JR" | jq -r '.containerId // empty')
+check "up after rename succeeded"  "$(printf '%s' "$JR" | jq -r '.outcome // "none"')" "success"
+check "instance id survived rename" "$(instance_of "$RENAMED")" "$ID1"
+check "same claude volume reused"   "$(volume_exists "devc-claude-$ID1" && echo y || echo n)" "y"
+if [ -n "$CR" ]; then
+    check "session state survived rename" "$(dexec "$CR" 'cat ~/.claude/projects/-workspace/session.jsonl 2>/dev/null')" "$MARKER"
+    check "credentials survived rename"   "$(dexec "$CR" 'cat ~/.claude/.credentials.json 2>/dev/null')" "$SENTINEL"
+fi
+
+###############################################################################
+head1 "8. Losing the volume recovers from the workspace backup"
+###############################################################################
+if [ -n "$CR" ]; then
+    dexec "$CR" '/usr/local/bin/devc-claude-backup.sh' >/dev/null
+    docker rm -f "$CR" >/dev/null 2>&1
+    if safe_rm_volume "devc-claude-$ID1"; then
+        check "claude volume really gone" "$(volume_exists "devc-claude-$ID1" && echo y || echo n)" "n"
+        JV=$(dc_up "$RENAMED"); remember "$JV" "$RENAMED"
+        CV=$(printf '%s' "$JV" | jq -r '.containerId // empty')
+        check "up after volume loss succeeded" "$(printf '%s' "$JV" | jq -r '.outcome // "none"')" "success"
+        if [ -n "$CV" ]; then
+            check "session state restored from backup" "$(dexec "$CV" 'cat ~/.claude/projects/-workspace/session.jsonl 2>/dev/null')" "$MARKER"
+            check "credentials NOT restored (by design)" "$(dexec "$CV" '[ -f ~/.claude/.credentials.json ] && echo present || echo absent')" "absent"
+        fi
+    else
+        bad "could not remove the test volume for the recovery case"
+    fi
+fi
+
+finish
