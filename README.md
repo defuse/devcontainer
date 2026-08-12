@@ -75,10 +75,14 @@ forever after. Compose names every volume after it.
 
 Deleting `.env` starts the project over with a fresh container.
 
-**Migrating a project that predates instance ids.** Earlier versions named
-volumes `devc-claude-${devcontainerId}` — same scheme, different key — so an
-existing project can keep its state by adopting the old key as its instance id
-before the first launch:
+**Migrating a project that predates instance ids.** A `.devcontainer` is a
+copy, not a link to this template, so a project created by an older `devc`
+keeps working unchanged and is unaffected by anything here. The only thing that
+migrates it is you running `devc --force` in it.
+
+If you do: earlier versions named volumes `devc-claude-${devcontainerId}` —
+same scheme, different key — so the project can keep its state by adopting the
+old key as its instance id before the first launch:
 
     # find the old id: the suffix of the project's existing claude volume
     docker ps -a --filter volume=<devc-claude-...> \
