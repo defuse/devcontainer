@@ -3,6 +3,12 @@
 # layer cache is reused between projects.
 post-create.local.sh
 
+# This project's instance id, written by init-instance-id.sh. Gitignored on
+# purpose: it must travel with a working directory (so a rename keeps its
+# state) but never with a clone (so a second clone gets its own container and
+# its own credentials).
+.env
+
 # Claude state mirrored out of the container's docker volume so it survives the
 # project being renamed or moved. Credentials are excluded from it by design;
 # see claude-backup.sh.
