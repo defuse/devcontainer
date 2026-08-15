@@ -74,6 +74,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       zlib1g-dev \
       ruby-full \
       ruby-dev \
+      php-cli \
+      php-mbstring \
+      php-xml \
+      php-curl \
+      php-mysql \
+      php-sqlite3 \
+      php-zip \
+      php-gd \
+      php-intl \
+      php-bcmath \
+      composer \
       python3 \
       python3-dev \
       python3-venv \

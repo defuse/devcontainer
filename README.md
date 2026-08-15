@@ -16,6 +16,7 @@ project and share.
 | Rust | rustup stable, `rustfmt` `clippy` `rust-src` `rust-analyzer` |
 | C/C++ | gcc, clang, lld, lldb, gdb, valgrind, cmake, ninja, make, pkg-config |
 | Ruby | ruby-full + bundler |
+| PHP | php-cli 8.4 + composer, with mbstring, xml, curl, mysql, sqlite3, zip, gd, intl, bcmath |
 | Python | python3 + venv + pipx + [uv](https://docs.astral.sh/uv/) |
 | Node | Node 24, npm, pnpm and yarn via corepack |
 | Shell | bash (not zsh), with history on a volume |
