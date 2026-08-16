@@ -48,6 +48,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       socat \
       netcat-openbsd \
       iputils-ping \
+      nmap \
       bind9-dnsutils \
       iproute2 \
       iptables \
@@ -69,6 +70,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       cmake \
       ninja-build \
       make \
+      ccache \
+      autoconf \
+      automake \
+      libtool \
+      bison \
+      flex \
+      nasm \
+      scons \
+      cscope \
+      googletest \
+      golang-go \
       pkg-config \
       libssl-dev \
       zlib1g-dev \
@@ -124,6 +136,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # ---------------------------------------------------------------------------
+# Documents and diagrams: markup conversion, plotting, OCR, PDF wrangling.
+# ---------------------------------------------------------------------------
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      pandoc \
+      graphviz \
+      gnuplot-nox \
+      imagemagick \
+      ghostscript \
+      poppler-utils \
+      tesseract-ocr \
+      tesseract-ocr-eng \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# ---------------------------------------------------------------------------
 # Locale. Debian images generate only C and C.UTF-8, but VS Code forwards the
 # host's LANG/LC_* into the container, so bash warns on every prompt about a
 # locale that does not exist. Generate whichever one the host is using.
@@ -176,6 +202,9 @@ RUN mkdir -p /workspace \
              /home/$USERNAME/.cargo/registry \
              /home/$USERNAME/.npm \
              /home/$USERNAME/.cache/uv \
+             /home/$USERNAME/.cache/ccache \
+             /home/$USERNAME/go/pkg/mod \
+             /home/$USERNAME/go/bin \
              /home/$USERNAME/.local/bin \
     && chown -R $USERNAME:$USERNAME /workspace /home/$USERNAME
 
@@ -183,7 +212,9 @@ ENV DEVCONTAINER=true
 ENV SHELL=/bin/bash
 ENV EDITOR=vim
 ENV VISUAL=vim
-ENV PATH=/home/$USERNAME/.cargo/bin:/home/$USERNAME/.local/bin:/usr/local/share/npm-global/bin:$PATH
+# /usr/lib/ccache holds compiler-named symlinks into ccache, so it has to come
+# before /usr/bin for `gcc` to be cached at all.
+ENV PATH=/usr/lib/ccache:/home/$USERNAME/.cargo/bin:/home/$USERNAME/go/bin:/home/$USERNAME/.local/bin:/usr/local/share/npm-global/bin:$PATH
 
 WORKDIR /workspace
 USER $USERNAME
@@ -201,6 +232,15 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
 # installs are blocked by design).
 RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/home/node/.local/bin sh \
     && uv --version
+
+# The Go tools that live in ~/go/bin on the host. Module and build caches are
+# dropped afterwards: the binaries are what matter, and pkg/mod gets a volume.
+RUN go install golang.org/x/tools/gopls@latest \
+    && go install honnef.co/go/tools/cmd/staticcheck@latest \
+    && go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest \
+    && go install google.golang.org/protobuf/cmd/protoc-gen-go@latest \
+    && go clean -modcache && go clean -cache \
+    && gopls version
 
 ARG CLAUDE_CODE_VERSION=latest
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}

@@ -44,6 +44,8 @@ services:
       - cargo-registry:/home/node/.cargo/registry
       - npm-cache:/home/node/.npm
       - uv-cache:/home/node/.cache/uv
+      - ccache:/home/node/.cache/ccache
+      - go-mod:/home/node/go/pkg/mod
 
 # Keyed by instance rather than by path, which is the whole point.
 volumes:
@@ -57,3 +59,7 @@ volumes:
     name: devc-npm-cache-${DEVC_INSTANCE}
   uv-cache:
     name: devc-uv-cache-${DEVC_INSTANCE}
+  ccache:
+    name: devc-ccache-${DEVC_INSTANCE}
+  go-mod:
+    name: devc-go-mod-${DEVC_INSTANCE}

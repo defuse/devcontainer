@@ -21,13 +21,27 @@ project and share.
 | Node | Node 24, npm, pnpm and yarn via corepack |
 | Shell | bash (not zsh), with history on a volume |
 | CLI | ripgrep, ack, fd, bat, fzf, jq, tree, htop, btop, tmux, vim, gh, delta, shellcheck, sqlite3, strace, ltrace, moreutils, pv, ncdu, entr, and the usual suspects |
-| Network | netstat/ifconfig/route/arp, ss, ip, tcpdump, traceroute, mtr, telnet, nc, socat, whois, lsof, dig/host/nslookup, ab |
+| Go | golang-go, with gopls, staticcheck, grpcurl and protoc-gen-go in `~/go/bin` |
+| Build | ccache (wired into PATH), autoconf, automake, libtool, bison, flex, nasm, scons, cscope, googletest |
+| Network | netstat/ifconfig/route/arp, ss, ip, tcpdump, nmap, traceroute, mtr, telnet, nc, socat, whois, lsof, dig/host/nslookup, ab |
 | DB clients | mysql (MariaDB), psql, redis-cli, sqlite3 |
+| Documents | pandoc, graphviz, gnuplot, imagemagick, ghostscript, poppler-utils, tesseract (eng) |
 | Agent | Claude Code, preinstalled |
 
 Debian names two binaries differently; the shell aliases `bat`→`batcat` and
 `fd`→`fdfind` for you. `yolo` is aliased to
 `claude --dangerously-skip-permissions`.
+
+`gcc` and friends resolve through `/usr/lib/ccache`, so C/C++ builds are cached
+by default, into a volume that survives rebuilds. `ccache -s` shows the hit
+rate; the Debian default cap is 5G per project, `ccache -M 2G` lowers it.
+
+Two document-toolchain caveats. ImageMagick still refuses PDFs even with
+ghostscript installed, because Debian ships a policy that sets `rights: None`
+for PDF and PS — relax `/etc/ImageMagick-7/policy.xml` if you need it, or use
+poppler's `pdftoppm`, which needs neither. And `pandoc -o out.pdf` needs a
+LaTeX engine, which is not installed; `texlive-latex-recommended` is about a
+gigabyte, so it is opt-in.
 
 ## The firewall
 

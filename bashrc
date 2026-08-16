@@ -26,7 +26,8 @@ shopt -s globstar
 # cargo first, matching the host: rustup's shims should win over anything in
 # /usr/bin. Idempotent, because the image ENV and /etc/profile.d may already
 # have added these and a doubled PATH is just noise.
-for _d in /usr/local/share/npm-global/bin "$HOME/.local/bin" "$HOME/.cargo/bin"; do
+for _d in /usr/local/share/npm-global/bin "$HOME/.local/bin" "$HOME/go/bin" \
+         "$HOME/.cargo/bin" /usr/lib/ccache; do
     case ":$PATH:" in
         *":$_d:"*) ;;
         *) PATH="$_d:$PATH" ;;
