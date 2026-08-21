@@ -302,6 +302,24 @@ if [ -n "$C1" ]; then
 
     head1 "3c. Backup daemon"
     check "backup loop running" "$(dexec "$C1" 'pgrep -f "devc-claude-backup.sh --loop" >/dev/null && echo y || echo n')" "y"
+
+    head1 "3d. Supply-chain policy"
+    # The whole point is that these are on by default, in a login shell, with
+    # no per-project setup. If any of them reads empty the policy is off.
+    check "npm release-age window set"   "$(dexec "$C1" 'npm config get min-release-age')" "14"
+    check "npm ignore-scripts on"        "$(dexec "$C1" 'npm config get ignore-scripts')" "true"
+    check "uv exclude-newer set"         "$(dexec "$C1" 'echo "$UV_EXCLUDE_NEWER"')" "14 days"
+
+    # PEP 668: a venv is active, so plain pip needs no --break-system-packages.
+    check "venv active in login shell"   "$(dexec "$C1" 'python -c "import sys; print(sys.prefix)"')" "/opt/venv"
+    check "pip resolves to the venv"     "$(dexec "$C1" 'command -v pip')" "/opt/venv/bin/pip"
+    check "pip is the uv wrapper"        "$(dexec "$C1" 'grep -q "^uv pip " /opt/venv/bin/pip && echo y || echo n')" "y"
+    check "pip wrapper is root-owned"    "$(dexec "$C1" 'stat -c %U /opt/venv/bin/pip')" "root"
+    # Pass-through subcommands must stay real pip, or inspecting the env breaks.
+    check "pip list is real pip"         "$(dexec "$C1" 'pip list >/dev/null 2>&1 && echo y || echo n')" "y"
+
+    # ignore-scripts must not touch npm run / npx, or ordinary work breaks.
+    check "npm run unaffected by policy" "$(dexec "$C1" 'cd /tmp && rm -rf sc && mkdir sc && cd sc && npm init -y >/dev/null 2>&1 && node -e "const p=require(\"./package.json\");p.scripts={b:\"echo RAN\"};require(\"fs\").writeFileSync(\"package.json\",JSON.stringify(p))" && npm run b 2>/dev/null | tail -1')" "RAN"
 fi
 
 ###############################################################################

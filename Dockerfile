@@ -198,6 +198,7 @@ RUN mkdir -p /commandhistory \
 # Directories that get volumes mounted over them; they must exist and be owned
 # by the container user first, or the volume inherits root ownership.
 RUN mkdir -p /workspace \
+             /opt/venv \
              /home/$USERNAME/.claude \
              /home/$USERNAME/.cargo/registry \
              /home/$USERNAME/.npm \
@@ -206,7 +207,7 @@ RUN mkdir -p /workspace \
              /home/$USERNAME/go/pkg/mod \
              /home/$USERNAME/go/bin \
              /home/$USERNAME/.local/bin \
-    && chown -R $USERNAME:$USERNAME /workspace /home/$USERNAME
+    && chown -R $USERNAME:$USERNAME /workspace /opt/venv /home/$USERNAME
 
 ENV DEVCONTAINER=true
 ENV SHELL=/bin/bash
@@ -214,7 +215,10 @@ ENV EDITOR=vim
 ENV VISUAL=vim
 # /usr/lib/ccache holds compiler-named symlinks into ccache, so it has to come
 # before /usr/bin for `gcc` to be cached at all.
-ENV PATH=/usr/lib/ccache:/home/$USERNAME/.cargo/bin:/home/$USERNAME/go/bin:/home/$USERNAME/.local/bin:/usr/local/share/npm-global/bin:$PATH
+# An always-active virtualenv, so `pip install` works without anyone reaching
+# for --break-system-packages. See the uv venv step below.
+ENV VIRTUAL_ENV=/opt/venv
+ENV PATH=/usr/lib/ccache:/opt/venv/bin:/home/$USERNAME/.cargo/bin:/home/$USERNAME/go/bin:/home/$USERNAME/.local/bin:/usr/local/share/npm-global/bin:$PATH
 
 WORKDIR /workspace
 USER $USERNAME
@@ -232,6 +236,15 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
 # installs are blocked by design).
 RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/home/node/.local/bin sh \
     && uv --version
+
+# A virtualenv that is already active for every shell. Debian marks its system
+# Python externally-managed (PEP 668), so a bare `pip install` fails, and the
+# reflex fix is --break-system-packages -- which writes to the system Python
+# *and* sidesteps any dependency policy. With an environment already active the
+# error never comes up, and pip below is routed through uv so the release-age
+# window applies to it.
+RUN uv venv --seed /opt/venv \
+    && /opt/venv/bin/python -m pip --version
 
 # The Go tools that live in ~/go/bin on the host. Module and build caches are
 # dropped afterwards: the binaries are what matter, and pkg/mod gets a volume.
@@ -257,7 +270,12 @@ COPY init-firewall.sh /usr/local/bin/init-firewall.sh
 COPY post-create.sh /usr/local/bin/devc-post-create.sh
 COPY claude-backup.sh /usr/local/bin/devc-claude-backup.sh
 COPY profile-path.sh /etc/profile.d/10-devc-path.sh
+# Root-owned inside a venv the dev user owns, so `pip install -U pip` cannot
+# quietly replace the shim with stock pip.
+COPY pip-shim.sh /opt/venv/bin/pip
+COPY pip-shim.sh /opt/venv/bin/pip3
 RUN chmod 0644 /etc/profile.d/10-devc-path.sh \
+    && chmod 0755 /opt/venv/bin/pip /opt/venv/bin/pip3 \
     && chmod 0755 /usr/local/bin/init-firewall.sh /usr/local/bin/devc-post-create.sh \
                   /usr/local/bin/devc-claude-backup.sh \
     && printf '%s\n' "$USERNAME ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh \"\"" \

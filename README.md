@@ -17,7 +17,7 @@ project and share.
 | C/C++ | gcc, clang, lld, lldb, gdb, valgrind, cmake, ninja, make, pkg-config |
 | Ruby | ruby-full + bundler |
 | PHP | php-cli 8.4 + composer, with mbstring, xml, curl, mysql, sqlite3, zip, gd, intl, bcmath |
-| Python | python3 + venv + pipx + [uv](https://docs.astral.sh/uv/) |
+| Python | python3 + [uv](https://docs.astral.sh/uv/) + pipx, with a venv already active at `/opt/venv` |
 | Node | Node 24, npm, pnpm and yarn via corepack |
 | Shell | bash (not zsh), with history on a volume |
 | CLI | ripgrep, ack, fd, bat, fzf, jq, tree, htop, btop, tmux, vim, gh, delta, shellcheck, sqlite3, strace, ltrace, moreutils, pv, ncdu, entr, and the usual suspects |
@@ -73,6 +73,91 @@ The one thing the firewall cannot protect is this directory itself: it lives in
 the bind-mounted workspace, so an agent can edit the `Dockerfile` or the
 allowlist. Those edits only take effect on the next rebuild, which VS Code
 prompts for — but review them like any other diff.
+
+## Supply chain
+
+Most package registries will serve you a version that was published sixty
+seconds ago, which is the window a compromised maintainer account gets to work
+with. Two settings narrow it, both applied through the compose `environment:`
+block because npm and uv rank environment above a project's own `.npmrc` or
+`pyproject.toml` — a repo you clone cannot quietly switch them off.
+
+| | Setting | Default |
+|---|---|---|
+| npm / pnpm | `NPM_CONFIG_MIN_RELEASE_AGE` | 14 days |
+| Python | `UV_EXCLUDE_NEWER` | `14 days` |
+| npm lifecycle scripts | `NPM_CONFIG_IGNORE_SCRIPTS` | `true` |
+
+Both windows are *relative*, so there is no cutoff date to keep current. Tune
+them per project in `.devcontainer/.env`:
+
+    DEVC_MIN_RELEASE_AGE_DAYS=30
+    DEVC_UV_EXCLUDE_NEWER=30 days
+    DEVC_NPM_IGNORE_SCRIPTS=false
+
+Cargo is deliberately exempt. crates.io has no equivalent mechanism, and Rust
+dependencies should track latest.
+
+`ignore-scripts` blocks install-time lifecycle scripts — `postinstall` and
+friends, which is how the npm worms propagate. It does **not** affect
+`npm run`, `npm test` or `npx`, so ordinary work is unchanged; a package that
+genuinely needs a native build step wants
+`npm install --ignore-scripts=false`.
+
+### Python, PEP 668, and why `pip` is not pip
+
+Debian marks its system Python externally-managed, so a plain `pip install`
+fails with `externally-managed-environment`, and the reflex fix is
+`--break-system-packages` — which writes into the system Python *and* escapes
+any dependency policy. A virtualenv at `/opt/venv` is active for every shell,
+so the error never comes up and nobody goes looking for that flag.
+
+pip itself has no release-age feature; uv does. So `/opt/venv/bin/pip` is a
+small wrapper that routes **`pip install`** — the one subcommand that fetches
+code — through `uv pip install`. Everything else (`list`, `freeze`, `show`,
+`uninstall`, `check`, `config`, `cache`) is real pip, untouched. This matters
+because an agent told to install something types `pip install`, not
+`uv pip install`, and an unused control is not a control.
+
+    pip install --ignore-cooldown foo   # skip the window, this once
+    DEVC_PIP_NO_UV=1 pip install foo    # bypass the wrapper entirely
+
+If uv rejects an argument it has never heard of, the wrapper falls back to real
+pip rather than leaving you stuck — and prints a yellow warning saying the
+install did not get the window.
+
+One cosmetic consequence: inside a uv project with its own `.venv`, `uv run`
+warns that `VIRTUAL_ENV=/opt/venv` "does not match the project environment".
+It is right to ignore it and does — the project's `.venv` is used. The warning
+is the price of having an environment active by default.
+
+### What this does not cover
+
+Worth knowing precisely, because the gaps are the sort people assume are
+closed:
+
+- **`npm ci` ignores the window entirely.** The lockfile wins; npm only applies
+  a release-age filter when it *resolves*. A repo that commits a lockfile
+  containing a fresh malicious version is not protected by any of this.
+- **npm downgrades silently.** Where uv errors with a clear
+  "filtered by `exclude-newer`" message, npm just picks the newest version in
+  range that is old enough — which can be years old, and old is not audited.
+- **`python -m pip`** is always real pip. So is the pip inside a venv you make
+  yourself with `python -m venv`; use `uv venv`, or install into `/opt/venv`.
+- **pipx** shells out to pip internally and is unbounded. `uv tool install` is
+  the equivalent that is not.
+- **RubyGems has no mechanism at all.** `gem` and `bundler` have no date or
+  age filter, and rubygems.org is reachable from the container. This is a
+  genuine open gap.
+- **Composer and Go** have no mechanism either, but packagist.org and
+  proxy.golang.org are not in `allowed-domains.txt`, so the firewall stops
+  those fetches before the question arises.
+
+Closing the remaining gaps uniformly would mean running a filtering index
+proxy in front of each registry — the metadata carries the timestamps needed
+(npm packuments have `time`, PyPI's JSON simple API has `upload-time` per
+PEP 700) — but it has to run somewhere, and a sidecar is exactly the external
+dependency this template avoids.
 
 ## Project identity
 

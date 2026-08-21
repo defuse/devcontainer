@@ -5,8 +5,8 @@
 # with "command not found" even though `docker exec cargo ...` works. Put it
 # back. Idempotent, because the image ENV may already have set it.
 
-for _d in /usr/local/share/npm-global/bin "$HOME/.local/bin" "$HOME/go/bin" \
-         "$HOME/.cargo/bin" /usr/lib/ccache; do
+for _d in /opt/venv/bin /usr/local/share/npm-global/bin "$HOME/.local/bin" \
+         "$HOME/go/bin" "$HOME/.cargo/bin" /usr/lib/ccache; do
     case ":$PATH:" in
         *":$_d:"*) ;;
         *) PATH="$_d:$PATH" ;;
@@ -25,3 +25,8 @@ done
 
 unset _d
 export PATH
+
+# Blanking UV_EXCLUDE_NEWER in .env is the documented way to turn the Python
+# release-age window off, but uv treats an empty string as a parse error rather
+# than as unset, so every uv command would fail. Unset it instead.
+if [ -z "${UV_EXCLUDE_NEWER:-}" ]; then unset UV_EXCLUDE_NEWER; fi

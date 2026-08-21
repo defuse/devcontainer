@@ -26,8 +26,8 @@ shopt -s globstar
 # cargo first, matching the host: rustup's shims should win over anything in
 # /usr/bin. Idempotent, because the image ENV and /etc/profile.d may already
 # have added these and a doubled PATH is just noise.
-for _d in /usr/local/share/npm-global/bin "$HOME/.local/bin" "$HOME/go/bin" \
-         "$HOME/.cargo/bin" /usr/lib/ccache; do
+for _d in /opt/venv/bin /usr/local/share/npm-global/bin "$HOME/.local/bin" \
+         "$HOME/go/bin" "$HOME/.cargo/bin" /usr/lib/ccache; do
     case ":$PATH:" in
         *":$_d:"*) ;;
         *) PATH="$_d:$PATH" ;;
@@ -43,6 +43,11 @@ for _d in /usr/sbin /sbin; do
 done
 unset _d
 export PATH
+
+# Blanking UV_EXCLUDE_NEWER in .env is the documented way to turn the Python
+# release-age window off, but uv treats an empty string as a parse error rather
+# than as unset, so every uv command would fail. Unset it instead.
+if [ -z "${UV_EXCLUDE_NEWER:-}" ]; then unset UV_EXCLUDE_NEWER; fi
 
 export EDITOR=vim
 export VISUAL=vim

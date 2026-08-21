@@ -37,6 +37,23 @@ services:
       DEVC_DOTFILES_REPO: ${DEVC_DOTFILES_REPO-https://github.com/defuse/vim.git}
       DEVC_BACKUP_INTERVAL: ${DEVC_BACKUP_INTERVAL-900}
 
+      # --- supply-chain policy -------------------------------------------
+      # Only install dependency versions that have been public for a while,
+      # so a compromised release has time to be noticed and yanked before it
+      # can be pulled in here. Environment rather than a config file on
+      # purpose: npm and uv both rank env above a project's own .npmrc /
+      # pyproject.toml, so a repo cannot quietly switch it off.
+      #
+      # Both take a rolling window, so there is no date to keep current.
+      # Cargo is deliberately absent: crates.io has no equivalent mechanism,
+      # and Rust dependencies should track latest.
+      NPM_CONFIG_MIN_RELEASE_AGE: ${DEVC_MIN_RELEASE_AGE_DAYS-14}
+      UV_EXCLUDE_NEWER: ${DEVC_UV_EXCLUDE_NEWER-14 days}
+      # Install-time lifecycle scripts are how the npm worms spread. This does
+      # not touch `npm run`, `npm test` or `npx` -- only postinstall and
+      # friends. Override per command with `npm i --ignore-scripts=false`.
+      NPM_CONFIG_IGNORE_SCRIPTS: ${DEVC_NPM_IGNORE_SCRIPTS-true}
+
     volumes:
       - ..:/workspace:cached
       - bash-history:/commandhistory
