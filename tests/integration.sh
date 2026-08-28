@@ -297,6 +297,9 @@ if [ -n "$C1" ]; then
     check "firewall marker present"  "$(dexec "$C1" '[ -e /run/devc-firewall-ok ] && echo y || echo n')" "y"
     check "non-allowlisted host blocked" "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 8 https://example.com && echo reachable || echo blocked')" "blocked"
     check "allowlisted host reachable"   "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 15 https://api.github.com && echo reachable || echo blocked')" "reachable"
+    # Lean is not in the image; the allowlist is the whole feature, so prove
+    # the host you would install it from is actually reachable.
+    check "lean toolchain host reachable" "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 15 https://releases.lean-lang.org && echo reachable || echo blocked')" "reachable"
     check "sudo rejects arguments"       "$(dexec "$C1" 'sudo -n /usr/local/bin/init-firewall.sh --off >/dev/null 2>&1 && echo allowed || echo denied')" "denied"
     check "no shell warning banner"      "$(docker exec -u node "$C1" bash -ic 'true' 2>&1 | grep -c 'firewall is NOT active')" "0"
 

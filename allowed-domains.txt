@@ -35,6 +35,20 @@ astral.sh
 rubygems.org
 index.rubygems.org
 
+# --- Lean ------------------------------------------------------------------
+# Lean is not in the image (the toolchain alone is 2.9G). These let you install
+# it on demand -- see the README -- and let `lake` fetch dependencies.
+elan.lean-lang.org
+# Two hosts, one letter apart, and both are required: release. serves the elan
+# binary itself, releases. serves the Lean toolchains.
+release.lean-lang.org
+releases.lean-lang.org
+reservoir.lean-lang.org
+lean-lang.org
+# Mathlib's prebuilt-oleans cache, without which `lake exe cache get` fails and
+# a Mathlib build takes hours.
+lakecache.blob.core.windows.net
+
 # --- Debian packages -------------------------------------------------------
 deb.debian.org
 security.debian.org

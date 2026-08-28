@@ -5,8 +5,12 @@
 # with "command not found" even though `docker exec cargo ...` works. Put it
 # back. Idempotent, because the image ENV may already have set it.
 
+# .elan/bin is here for Lean, which is not in the image but is a one-line
+# install away; the -d guard means a directory nobody installed is skipped
+# rather than left dangling on the PATH.
 for _d in /opt/venv/bin /usr/local/share/npm-global/bin "$HOME/.local/bin" \
-         "$HOME/go/bin" "$HOME/.cargo/bin" /usr/lib/ccache; do
+         "$HOME/go/bin" "$HOME/.cargo/bin" "$HOME/.elan/bin" /usr/lib/ccache; do
+    [ -d "$_d" ] || continue
     case ":$PATH:" in
         *":$_d:"*) ;;
         *) PATH="$_d:$PATH" ;;

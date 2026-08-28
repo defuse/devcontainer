@@ -26,6 +26,7 @@ project and share.
 | Network | netstat/ifconfig/route/arp, ss, ip, tcpdump, nmap, traceroute, mtr, telnet, nc, socat, whois, lsof, dig/host/nslookup, ab |
 | DB clients | mysql (MariaDB), psql, redis-cli, sqlite3 |
 | Documents | pandoc, graphviz, gnuplot, imagemagick, ghostscript, poppler-utils, tesseract (eng) |
+| Lean | not installed — allowlisted so `elan` can pull it on demand, see below |
 | Agent | Claude Code, preinstalled |
 
 Debian names two binaries differently; the shell aliases `bat`→`batcat` and
@@ -42,6 +43,43 @@ for PDF and PS — relax `/etc/ImageMagick-7/policy.xml` if you need it, or use
 poppler's `pdftoppm`, which needs neither. And `pandoc -o out.pdf` needs a
 LaTeX engine, which is not installed; `texlive-latex-recommended` is about a
 gigabyte, so it is opt-in.
+
+### Lean
+
+Lean is deliberately *not* baked into the image: a single Lean toolchain is
+2.9 GB, which would take the image from 4.2 GB to over 7 GB for everyone,
+including the majority of projects that will never prove a theorem. What is
+baked in is the firewall allowlist, so installing it in a running container is
+one line:
+
+    curl -sSf https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain stable
+
+`~/.elan/bin` is already on the `PATH` when it exists, so `lean` and `lake`
+work in the next shell with no further setup. Add the `leanprover.lean4`
+extension in VS Code for editor support.
+
+The allowlist covers `elan.lean-lang.org` (the install script),
+`release.lean-lang.org` (the elan binary), `releases.lean-lang.org` (Lean
+toolchains), `reservoir.lean-lang.org` (the package index) and
+`lakecache.blob.core.windows.net` — the last is Mathlib's prebuilt `.olean`
+cache, and without it `lake exe cache get` fails and a Mathlib build takes
+hours instead of minutes. Lake's dependencies are git clones from GitHub,
+already covered. Note the first two hosts differ by one letter and both are
+required.
+
+Budget disk for more than one toolchain. Adding a single dependency is enough
+to pull another: `lake update` on a package pinned to a different Lean sees
+the `lean-toolchain` file and has elan fetch that version too. Adding
+`batteries` to an empty project took `~/.elan` from 2.9 GB to 5.8 GB.
+
+There is no volume for `~/.elan`, so a Rebuild Container loses all of it and
+you run the line above again. For a project where that gets old, put it in
+`.devcontainer/post-create.local.sh` (see **Customising**) and it reinstalls
+itself — at the cost of that download per rebuild. A volume mounted at
+`/home/node/.elan` in `docker-compose.yml` is the version that survives.
+
+Nothing in **Supply chain** applies to Lean: `lake` resolves dependencies from
+git tags and revisions, and neither elan nor lake has a release-age filter.
 
 ## The firewall
 

@@ -26,8 +26,12 @@ shopt -s globstar
 # cargo first, matching the host: rustup's shims should win over anything in
 # /usr/bin. Idempotent, because the image ENV and /etc/profile.d may already
 # have added these and a doubled PATH is just noise.
+# .elan/bin is here for Lean, which is not in the image but is a one-line
+# install away; the -d guard means a directory nobody installed is skipped
+# rather than left dangling on the PATH.
 for _d in /opt/venv/bin /usr/local/share/npm-global/bin "$HOME/.local/bin" \
-         "$HOME/go/bin" "$HOME/.cargo/bin" /usr/lib/ccache; do
+         "$HOME/go/bin" "$HOME/.cargo/bin" "$HOME/.elan/bin" /usr/lib/ccache; do
+    [ -d "$_d" ] || continue
     case ":$PATH:" in
         *":$_d:"*) ;;
         *) PATH="$_d:$PATH" ;;
