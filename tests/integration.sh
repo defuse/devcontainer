@@ -79,10 +79,11 @@ mkdir -p "$WORK"
 docker ps -aq        | sort > "$WORK/before.containers"
 docker volume ls -q  | sort > "$WORK/before.volumes"
 docker images -q     | sort -u > "$WORK/before.images"
+docker network ls -q | sort > "$WORK/before.networks"
 say "${BOLD}devcontainer integration tests${OFF}"
 say "run tag:   $RUN_TAG"
 say "workdir:   $WORK"
-say "protected: $(wc -l < "$WORK/before.containers") containers, $(wc -l < "$WORK/before.volumes") volumes, $(wc -l < "$WORK/before.images") images"
+say "protected: $(wc -l < "$WORK/before.containers") containers, $(wc -l < "$WORK/before.volumes") volumes, $(wc -l < "$WORK/before.images") images, $(wc -l < "$WORK/before.networks") networks"
 
 # --------------------------------------------------------------------------
 # Helpers.
@@ -196,19 +197,30 @@ teardown() {
     for img in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep "^$RUN_TAG" 2>/dev/null); do
         docker rmi "$img" >/dev/null 2>&1 && say "  untagged image $img"
     done
+    # Compose creates a bridge network per project and nothing else removes it.
+    # Docker's default address pool holds about 30, so without this a handful of
+    # runs exhausts it and every later `up` fails with "all predefined address
+    # pools have been fully subnetted" -- a failure that looks nothing like its
+    # cause. Name-prefixed and only when empty, so nothing outside this run goes.
+    for net in $(docker network ls --format '{{.Name}}' | grep "^$RUN_TAG" 2>/dev/null); do
+        [ "$(docker network inspect "$net" --format '{{len .Containers}}' 2>/dev/null)" = "0" ] || continue
+        docker network rm "$net" >/dev/null 2>&1 && say "  removed network $net"
+    done
     rm -rf "$WORK"
     say "  removed $WORK"
 }
 
 verify_nothing_lost() {
     head1 "Safety check"
-    local lost_c lost_v lost_i
+    local lost_c lost_v lost_i lost_n
     lost_c=$(comm -23 "$WORK/before.containers" <(docker ps -aq | sort) 2>/dev/null | wc -l)
     lost_v=$(comm -23 "$WORK/before.volumes"    <(docker volume ls -q | sort) 2>/dev/null | wc -l)
     lost_i=$(comm -23 "$WORK/before.images"     <(docker images -q | sort -u) 2>/dev/null | wc -l)
+    lost_n=$(comm -23 "$WORK/before.networks"   <(docker network ls -q | sort) 2>/dev/null | wc -l)
     check "no pre-existing container was removed" "$lost_c" "0"
     check "no pre-existing volume was removed"    "$lost_v" "0"
     check "no pre-existing image was removed"     "$lost_i" "0"
+    check "no pre-existing network was removed"  "$lost_n" "0"
 }
 
 # Safety check must run while the snapshots still exist, i.e. before teardown
@@ -300,6 +312,12 @@ if [ -n "$C1" ]; then
     # Lean is not in the image; the allowlist is the whole feature, so prove
     # the host you would install it from is actually reachable.
     check "lean toolchain host reachable" "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 15 https://releases.lean-lang.org && echo reachable || echo blocked')" "reachable"
+    # arXiv, one check per host rather than per URL: /abs, /pdf, /html and
+    # /e-print all live on arxiv.org, but the API is on its own host and
+    # OAI-PMH 301s to a third, which is the one that fails silently if missed.
+    check "arxiv reachable"              "$(dexec "$C1" 'curl -sL -o /dev/null --connect-timeout 15 https://arxiv.org/abs/1706.03762 && echo reachable || echo blocked')" "reachable"
+    check "arxiv api reachable"          "$(dexec "$C1" 'curl -sL -o /dev/null --connect-timeout 15 "https://export.arxiv.org/api/query?search_query=all:electron&max_results=1" && echo reachable || echo blocked')" "reachable"
+    check "arxiv oai-pmh reachable"      "$(dexec "$C1" 'curl -sL -o /dev/null --connect-timeout 15 "https://export.arxiv.org/oai2?verb=Identify" && echo reachable || echo blocked')" "reachable"
     # Claude Code updates itself from here. Blocked, and the container is stuck
     # on whatever version the image was built with, which is the whole problem
     # the native install was meant to solve.

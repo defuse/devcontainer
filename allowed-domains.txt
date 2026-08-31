@@ -52,6 +52,25 @@ lean-lang.org
 # a Mathlib build takes hours.
 lakecache.blob.core.windows.net
 
+# --- arXiv -----------------------------------------------------------------
+# Every route a paper can come down: /abs, /pdf, /html, and /e-print (which
+# redirects to /src for the LaTeX source tarball) are all on arxiv.org itself.
+arxiv.org
+www.arxiv.org
+# The API host, which is what the `arxiv` Python package and most tooling hit
+# rather than the main site. Also serves /pdf, so scripted downloads work here.
+export.arxiv.org
+# OAI-PMH advertises itself at export.arxiv.org/oai2 but 301s to its own host,
+# so harvesting fails with only the entry above.
+oaipmh.arxiv.org
+# CSS and JS for the rendered HTML papers under /html.
+static.arxiv.org
+# Not here: the bulk corpus, which arXiv ships as a requester-pays S3 bucket
+# and a GCS dataset. Reaching those means allowlisting s3.amazonaws.com or
+# storage.googleapis.com wholesale -- every bucket on either, not just arXiv's
+# -- which is a far bigger hole than the rest of this file puts together. Add
+# it deliberately if you need it, not by default.
+
 # --- Debian packages -------------------------------------------------------
 deb.debian.org
 security.debian.org
