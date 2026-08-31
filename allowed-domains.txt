@@ -17,6 +17,17 @@ downloads.claude.ai
 statsig.com
 sentry.io
 
+# --- OpenAI / Codex --------------------------------------------------------
+# Codex ships as a standalone build that updates itself with `codex update`;
+# it resolves the version through GitHub (covered by the meta ranges) and
+# pulls the release from here.
+releases.openai.com
+api.openai.com
+# Sign-in. auth. handles the OAuth flow; chatgpt.com is the backend a ChatGPT
+# plan authenticates against, as opposed to an API key.
+auth.openai.com
+chatgpt.com
+
 # --- Node ------------------------------------------------------------------
 registry.npmjs.org
 registry.yarnpkg.com

@@ -16,6 +16,7 @@ services:
         TZ: ${TZ:-America/Edmonton}
         LOCALE: ${LOCALE:-en_US.UTF-8}
         CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-latest}
+        CODEX_VERSION: ${CODEX_VERSION:-latest}
 
     # The devcontainer needs a process that outlives postCreate.
     command: sleep infinity

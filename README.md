@@ -27,7 +27,7 @@ project and share.
 | DB clients | mysql (MariaDB), psql, redis-cli, sqlite3 |
 | Documents | pandoc, graphviz, gnuplot, imagemagick, ghostscript, poppler-utils, tesseract (eng) |
 | Lean | not installed — allowlisted so `elan` can pull it on demand, see below |
-| Agent | Claude Code, preinstalled and self-updating |
+| Agents | Claude Code and Codex, preinstalled and self-updating |
 
 Debian names two binaries differently; the shell aliases `bat`→`batcat` and
 `fd`→`fdfind` for you. `yolo` is aliased to
@@ -176,12 +176,14 @@ warns that `VIRTUAL_ENV=/opt/venv` "does not match the project environment".
 It is right to ignore it and does — the project's `.venv` is used. The warning
 is the price of having an environment active by default.
 
-### Claude Code updates itself
+### The agents update themselves
 
-Claude Code is installed with Anthropic's native installer, not from npm, and
-`downloads.claude.ai` is on the allowlist so it can update itself in place. A
-container that has been running for weeks therefore does not sit on whatever
-version its image was built with.
+Claude Code is installed with Anthropic's native installer and Codex with
+OpenAI's, not from npm, and `downloads.claude.ai` and `releases.openai.com` are
+on the allowlist so both can update themselves in place. A container that has
+been running for weeks therefore does not sit on whatever versions its image
+was built with. `claude update` and `codex update` force it; both are verified
+behind the firewall by the test suite.
 
 Installing it from npm is what the image used to do, and it cannot work
 alongside the policy above — both settings break it, in different ways:
@@ -196,16 +198,22 @@ alongside the policy above — both settings break it, in different ways:
   becomes a stub whose only behaviour is to print an error — so the update
   failing above was, on balance, the safer of the two outcomes.
 
-Both could have been unpicked with per-package exemptions, but that means
-punching a hole in the release-age policy for the one package that runs
-everything else. Going native keeps the policy intact and takes the CLI out of
-npm's world altogether. Set `CLAUDE_CODE_VERSION` in `.env` to `stable` or a
-pinned `x.y.z` if you would rather not track `latest`.
+Codex fails differently but fails too: its npm package has no `postinstall`, so
+`ignore-scripts` leaves it alone, but the release-age window still holds every
+update two weeks back and the npm build has no self-updater at all -- its
+"update" path is an error string telling you to reinstall by hand.
 
-The trade is deliberate and worth naming: the CLI is the one dependency here
-that is *exempt* from the release-age window, and the container now fetches and
-runs new code during its life rather than only at build time. It runs as `node`
-into `node`'s own home — the updater needs no root, and gets none.
+Both could have been unpicked with per-package exemptions, but that means
+punching a hole in the release-age policy for the two packages that run
+everything else. Going native keeps the policy intact and takes both CLIs out
+of npm's world altogether. Set `CLAUDE_CODE_VERSION` or `CODEX_VERSION` in
+`.env` to pin a version if you would rather not track `latest`.
+
+The trade is deliberate and worth naming: the two CLIs are the dependencies
+here that are *exempt* from the release-age window, and the container now
+fetches and runs new code during its life rather than only at build time. Both
+run as `node` into `node`'s own home — the updaters need no root, and get
+none.
 
 ### What this does not cover
 
@@ -228,7 +236,7 @@ closed:
 - **Composer and Go** have no mechanism either, but packagist.org and
   proxy.golang.org are not in `allowed-domains.txt`, so the firewall stops
   those fetches before the question arises.
-- **Claude Code itself is exempt**, by the design above, as is Lean: `lake`
+- **Claude Code and Codex are exempt**, by the design above, as is Lean: `lake`
   resolves dependencies from git revisions, and neither `elan` nor `lake` has
   a release-age filter.
 

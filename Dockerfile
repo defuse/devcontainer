@@ -271,6 +271,17 @@ ARG CLAUDE_CODE_VERSION=latest
 RUN curl -fsSL https://claude.ai/install.sh | bash -s -- "${CLAUDE_CODE_VERSION}" \
     && claude --version
 
+# Codex, for the OpenAI models, and native for the same reason. Its npm package
+# has no postinstall, so NPM_CONFIG_IGNORE_SCRIPTS would not break it -- but
+# NPM_CONFIG_MIN_RELEASE_AGE would still hold every update two weeks back, and
+# the npm build has no self-updater at all: its "update" path is an error string
+# telling you to reinstall by hand. The standalone build has `codex update`.
+# Installs to ~/.local/bin, which is already on PATH. Adds ~330M.
+ARG CODEX_VERSION=latest
+RUN curl -sL https://github.com/openai/codex/releases/latest/download/install.sh \
+      | env CODEX_RELEASE="${CODEX_VERSION}" bash \
+    && codex --version
+
 # ---------------------------------------------------------------------------
 # Container shell config. Anything sudo can invoke has to live in the image at
 # a root-owned path, never in the bind-mounted workspace.

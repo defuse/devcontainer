@@ -322,6 +322,8 @@ if [ -n "$C1" ]; then
     # on whatever version the image was built with, which is the whole problem
     # the native install was meant to solve.
     check "claude release host reachable" "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 15 https://downloads.claude.ai/claude-code-releases/latest && echo reachable || echo blocked')" "reachable"
+    check "codex release host reachable" "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 15 https://releases.openai.com && echo reachable || echo blocked')" "reachable"
+    check "openai api reachable"         "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 15 https://api.openai.com && echo reachable || echo blocked')" "reachable"
     check "sudo rejects arguments"       "$(dexec "$C1" 'sudo -n /usr/local/bin/init-firewall.sh --off >/dev/null 2>&1 && echo allowed || echo denied')" "denied"
     # The container holds NET_ADMIN so the firewall can be built at start-up.
     # An agent running as node must not inherit it, or it could tear the
@@ -350,6 +352,12 @@ if [ -n "$C1" ]; then
     # have to be node-owned or an update fails at the last step.
     check "version dir writable by node" "$(dexec "$C1" 'stat -c %U ~/.local/share/claude/versions')" "node"
     check "autoupdater not disabled"     "$(dexec "$C1" 'echo "${DISABLE_AUTOUPDATER:-unset}"')" "unset"
+    # Codex, same story: standalone build so `codex update` works, rather than
+    # the npm package whose update path is an error telling you to reinstall.
+    check "codex is the native install"  "$(dexec "$C1" 'command -v codex')" "/home/node/.local/bin/codex"
+    check "codex not installed via npm"  "$(dexec "$C1" '[ -e /usr/local/share/npm-global/lib/node_modules/@openai/codex ] && echo y || echo n')" "n"
+    check "codex binary runs"            "$(dexec "$C1" 'codex --version >/dev/null 2>&1 && echo y || echo n')" "y"
+    check "codex has an update command"  "$(dexec "$C1" 'codex update --help >/dev/null 2>&1 && echo y || echo n')" "y"
 
     head1 "3d. Supply-chain policy"
     # The whole point is that these are on by default, in a login shell, with
