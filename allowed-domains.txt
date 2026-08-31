@@ -11,6 +11,9 @@
 api.anthropic.com
 claude.ai
 console.anthropic.com
+# Where the native installer and Claude Code's own updater fetch releases from.
+# Without this the CLI is frozen at whatever version the image was built with.
+downloads.claude.ai
 statsig.com
 sentry.io
 

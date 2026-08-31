@@ -300,11 +300,38 @@ if [ -n "$C1" ]; then
     # Lean is not in the image; the allowlist is the whole feature, so prove
     # the host you would install it from is actually reachable.
     check "lean toolchain host reachable" "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 15 https://releases.lean-lang.org && echo reachable || echo blocked')" "reachable"
+    # Claude Code updates itself from here. Blocked, and the container is stuck
+    # on whatever version the image was built with, which is the whole problem
+    # the native install was meant to solve.
+    check "claude release host reachable" "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 15 https://downloads.claude.ai/claude-code-releases/latest && echo reachable || echo blocked')" "reachable"
     check "sudo rejects arguments"       "$(dexec "$C1" 'sudo -n /usr/local/bin/init-firewall.sh --off >/dev/null 2>&1 && echo allowed || echo denied')" "denied"
+    # The container holds NET_ADMIN so the firewall can be built at start-up.
+    # An agent running as node must not inherit it, or it could tear the
+    # firewall back down without going through sudo at all.
+    check "node holds no capabilities"   "$(dexec "$C1" 'capsh --print | grep -c "^Current: =$"')" "1"
+    check "node cannot use iptables"     "$(dexec "$C1" 'iptables -L >/dev/null 2>&1 && echo yes || echo no')" "no"
+    check "node is in no extra groups"   "$(dexec "$C1" 'id -Gn')" "node"
+    # Everything sudo will run, and everything it reads, has to be root-owned:
+    # node-writable content here would be a straight path to root.
+    check "firewall script root-owned"   "$(dexec "$C1" 'stat -c "%U %a" /usr/local/bin/init-firewall.sh')" "root 755"
+    check "allowlist read-only to node"  "$(dexec "$C1" 'stat -c "%U %a" /usr/local/share/devc/allowed-domains.txt')" "root 444"
     check "no shell warning banner"      "$(docker exec -u node "$C1" bash -ic 'true' 2>&1 | grep -c 'firewall is NOT active')" "0"
 
     head1 "3c. Backup daemon"
     check "backup loop running" "$(dexec "$C1" 'pgrep -f "devc-claude-backup.sh --loop" >/dev/null && echo y || echo n')" "y"
+
+    head1 "3d. Claude Code stays current"
+    # Installed natively, not from npm: the npm route cannot self-update here,
+    # because NPM_CONFIG_MIN_RELEASE_AGE pins updates to a two-week-old release
+    # and NPM_CONFIG_IGNORE_SCRIPTS skips the postinstall that puts the real
+    # binary in place, leaving a stub that only prints an error.
+    check "claude is the native install" "$(dexec "$C1" 'command -v claude')" "/home/node/.local/bin/claude"
+    check "claude not installed via npm" "$(dexec "$C1" '[ -e /usr/local/share/npm-global/lib/node_modules/@anthropic-ai/claude-code ] && echo y || echo n')" "n"
+    check "claude binary runs"           "$(dexec "$C1" 'claude --version >/dev/null 2>&1 && echo y || echo n')" "y"
+    # The updater writes a sibling version and re-points the launcher, so both
+    # have to be node-owned or an update fails at the last step.
+    check "version dir writable by node" "$(dexec "$C1" 'stat -c %U ~/.local/share/claude/versions')" "node"
+    check "autoupdater not disabled"     "$(dexec "$C1" 'echo "${DISABLE_AUTOUPDATER:-unset}"')" "unset"
 
     head1 "3d. Supply-chain policy"
     # The whole point is that these are on by default, in a login shell, with

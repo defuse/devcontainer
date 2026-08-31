@@ -27,7 +27,7 @@ project and share.
 | DB clients | mysql (MariaDB), psql, redis-cli, sqlite3 |
 | Documents | pandoc, graphviz, gnuplot, imagemagick, ghostscript, poppler-utils, tesseract (eng) |
 | Lean | not installed — allowlisted so `elan` can pull it on demand, see below |
-| Agent | Claude Code, preinstalled |
+| Agent | Claude Code, preinstalled and self-updating |
 
 Debian names two binaries differently; the shell aliases `bat`→`batcat` and
 `fd`→`fdfind` for you. `yolo` is aliased to
@@ -99,6 +99,13 @@ Two properties are deliberate and worth understanding before you change them:
   can only reapply the same policy. There is no general-purpose sudo, so
   installing packages mid-session means `docker exec -u root <container> ...`
   from the host, or adding them to the `Dockerfile`.
+- **The agent has no route to root.** The container needs `NET_ADMIN` to build
+  the firewall at start-up, but `node` never holds it: its effective capability
+  set is empty, so `iptables` is denied to it directly. It is in no other
+  group, the one sudo-able script is root-owned and takes no arguments, and the
+  allowlist that script reads is root-owned `0444`. The test suite asserts all
+  of it, because this is the property that makes the rest of the firewall mean
+  anything.
 
 If the firewall is not active, every new shell prints a red warning. Treat that
 as "this container is not a sandbox right now".
@@ -169,6 +176,37 @@ warns that `VIRTUAL_ENV=/opt/venv` "does not match the project environment".
 It is right to ignore it and does — the project's `.venv` is used. The warning
 is the price of having an environment active by default.
 
+### Claude Code updates itself
+
+Claude Code is installed with Anthropic's native installer, not from npm, and
+`downloads.claude.ai` is on the allowlist so it can update itself in place. A
+container that has been running for weeks therefore does not sit on whatever
+version its image was built with.
+
+Installing it from npm is what the image used to do, and it cannot work
+alongside the policy above — both settings break it, in different ways:
+
+- `NPM_CONFIG_MIN_RELEASE_AGE` pins any update to a release that is already two
+  weeks old. Since Claude Code ships most days, that is reliably *older* than
+  what is already installed, so the update is a downgrade and the updater
+  reports failure. This is the "couldn't auto-update, run this npm command"
+  message, and running that command by hand does not help.
+- `NPM_CONFIG_IGNORE_SCRIPTS` skips the package's `postinstall`, which is the
+  step that copies the real binary over a placeholder. Skip it and `claude`
+  becomes a stub whose only behaviour is to print an error — so the update
+  failing above was, on balance, the safer of the two outcomes.
+
+Both could have been unpicked with per-package exemptions, but that means
+punching a hole in the release-age policy for the one package that runs
+everything else. Going native keeps the policy intact and takes the CLI out of
+npm's world altogether. Set `CLAUDE_CODE_VERSION` in `.env` to `stable` or a
+pinned `x.y.z` if you would rather not track `latest`.
+
+The trade is deliberate and worth naming: the CLI is the one dependency here
+that is *exempt* from the release-age window, and the container now fetches and
+runs new code during its life rather than only at build time. It runs as `node`
+into `node`'s own home — the updater needs no root, and gets none.
+
 ### What this does not cover
 
 Worth knowing precisely, because the gaps are the sort people assume are
@@ -190,6 +228,9 @@ closed:
 - **Composer and Go** have no mechanism either, but packagist.org and
   proxy.golang.org are not in `allowed-domains.txt`, so the firewall stops
   those fetches before the question arises.
+- **Claude Code itself is exempt**, by the design above, as is Lean: `lake`
+  resolves dependencies from git revisions, and neither `elan` nor `lake` has
+  a release-age filter.
 
 Closing the remaining gaps uniformly would mean running a filtering index
 proxy in front of each registry — the metadata carries the timestamps needed

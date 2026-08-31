@@ -255,8 +255,21 @@ RUN go install golang.org/x/tools/gopls@latest \
     && go clean -modcache && go clean -cache \
     && gopls version
 
+# Claude Code from the native installer rather than from npm, so that it can
+# keep itself up to date. Installed via npm it cannot: the supply-chain policy
+# in docker-compose.yml sets NPM_CONFIG_MIN_RELEASE_AGE, which pins any update
+# to a release that is already two weeks old, and NPM_CONFIG_IGNORE_SCRIPTS,
+# which skips the package's postinstall -- and that postinstall is the step
+# that copies the real binary over a stub whose only behaviour is to print an
+# error. The native install has its own updater and touches neither.
+#
+# The installer takes a channel -- stable, latest, or a pinned x.y.z -- and the
+# updater then follows whichever it was installed with. `latest` keeps this the
+# same as the npm default it replaces; set CLAUDE_CODE_VERSION=stable in .env
+# for the slower channel.
 ARG CLAUDE_CODE_VERSION=latest
-RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
+RUN curl -fsSL https://claude.ai/install.sh | bash -s -- "${CLAUDE_CODE_VERSION}" \
+    && claude --version
 
 # ---------------------------------------------------------------------------
 # Container shell config. Anything sudo can invoke has to live in the image at
