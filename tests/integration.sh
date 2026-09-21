@@ -340,7 +340,7 @@ if [ -n "$C1" ]; then
     head1 "3c. Backup daemon"
     check "backup loop running" "$(dexec "$C1" 'pgrep -f "devc-claude-backup.sh --loop" >/dev/null && echo y || echo n')" "y"
 
-    head1 "3d. Claude Code stays current"
+    head1 "3d. Agent CLIs: current, and configured"
     # Installed natively, not from npm: the npm route cannot self-update here,
     # because NPM_CONFIG_MIN_RELEASE_AGE pins updates to a two-week-old release
     # and NPM_CONFIG_IGNORE_SCRIPTS skips the postinstall that puts the real
@@ -358,8 +358,12 @@ if [ -n "$C1" ]; then
     check "codex not installed via npm"  "$(dexec "$C1" '[ -e /usr/local/share/npm-global/lib/node_modules/@openai/codex ] && echo y || echo n')" "n"
     check "codex binary runs"            "$(dexec "$C1" 'codex --version >/dev/null 2>&1 && echo y || echo n')" "y"
     check "codex has an update command"  "$(dexec "$C1" 'codex update --help >/dev/null 2>&1 && echo y || echo n')" "y"
+    # The greyed-out prompt suggestions run on the main model and read the whole
+    # context to produce them, so on a big context they cost about as much as
+    # the turn itself. post-create.sh turns them off.
+    check "prompt suggestions off"       "$(dexec "$C1" 'jq -r ".promptSuggestionEnabled" ~/.claude/settings.json')" "false"
 
-    head1 "3d. Supply-chain policy"
+    head1 "3e. Supply-chain policy"
     # The whole point is that these are on by default, in a login shell, with
     # no per-project setup. If any of them reads empty the policy is off.
     check "npm release-age window set"   "$(dexec "$C1" 'npm config get min-release-age')" "14"
