@@ -258,6 +258,30 @@ check "tests/ not copied"             "$([ -e "$PROJ/.devcontainer/tests" ] && e
 check "no .env carried over"          "$([ -e "$PROJ/.devcontainer/.env" ] && echo y || echo n)" "n"
 
 ###############################################################################
+head1 "1c. devc --internet opts the project out of the firewall"
+###############################################################################
+# The choice is sticky and lives in the gitignored .env, so it survives a
+# template upgrade but never reaches a teammate who clones the repo.
+NET="$WORK/${RUN_TAG}-net"
+mkdir -p "$NET"
+bash "$TEMPLATE_DIR/devc.sh" "$NET" >/dev/null 2>&1
+check "default writes no opt-out"     "$(sed -n 's/^DEVC_FIREWALL=//p' "$NET/.devcontainer/.env" 2>/dev/null)" ""
+bash "$TEMPLATE_DIR/devc.sh" --force --internet "$NET" >/dev/null 2>&1
+check "--internet turns it off"       "$(sed -n 's/^DEVC_FIREWALL=//p' "$NET/.devcontainer/.env" 2>/dev/null)" "off"
+bash "$TEMPLATE_DIR/devc.sh" --force "$NET" >/dev/null 2>&1
+check "the choice survives --force"   "$(sed -n 's/^DEVC_FIREWALL=//p' "$NET/.devcontainer/.env" 2>/dev/null)" "off"
+bash "$TEMPLATE_DIR/devc.sh" --force --firewall "$NET" >/dev/null 2>&1
+check "--firewall turns it back on"   "$(sed -n 's/^DEVC_FIREWALL=//p' "$NET/.devcontainer/.env" 2>/dev/null)" "on"
+# An instance id written earlier must not be lost when the flag is rewritten.
+printf 'DEVC_INSTANCE=cafe12345678\n' >> "$NET/.devcontainer/.env"
+bash "$TEMPLATE_DIR/devc.sh" --force --internet "$NET" >/dev/null 2>&1
+check "rewriting the flag keeps .env" "$(sed -n 's/^DEVC_INSTANCE=//p' "$NET/.devcontainer/.env" 2>/dev/null)" "cafe12345678"
+check "opposing flags are rejected"   "$(bash "$TEMPLATE_DIR/devc.sh" --internet --firewall "$NET" >/dev/null 2>&1; echo $?)" "2"
+# .env is gitignored, which is what stops an unfirewalled setup being committed.
+check ".env is gitignored"            "$(grep -c '^\.env$' "$NET/.devcontainer/.gitignore" 2>/dev/null)" "1"
+rm -rf "$NET"
+
+###############################################################################
 head1 "1b. devc --force upgrades in place without destroying project state"
 ###############################################################################
 # .env and the backup are the two things that cannot be regenerated: one names
@@ -336,6 +360,11 @@ if [ -n "$C1" ]; then
     check "firewall script root-owned"   "$(dexec "$C1" 'stat -c "%U %a" /usr/local/bin/init-firewall.sh')" "root 755"
     check "allowlist read-only to node"  "$(dexec "$C1" 'stat -c "%U %a" /usr/local/share/devc/allowed-domains.txt')" "root 444"
     check "no shell warning banner"      "$(docker exec -u node "$C1" bash -ic 'true' 2>&1 | grep -c 'firewall is NOT active')" "0"
+    # post-start.sh is what chooses. Run the opt-out branch here rather than
+    # standing up a second container: it must say so and must not tear down a
+    # firewall that is already up.
+    check "post-start skips when off"   "$(docker exec -u node -e DEVC_FIREWALL=off "$C1" bash -lc '/usr/local/bin/devc-post-start.sh 2>&1 | grep -c unrestricted')" "1"
+    check "skipping leaves rules alone" "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 8 https://example.com && echo reachable || echo blocked')" "blocked"
 
     head1 "3c. Backup daemon"
     check "backup loop running" "$(dexec "$C1" 'pgrep -f "devc-claude-backup.sh --loop" >/dev/null && echo y || echo n')" "y"

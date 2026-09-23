@@ -292,6 +292,7 @@ COPY --chown=$USERNAME:$USERNAME bashrc /home/$USERNAME/.bash_profile
 USER root
 COPY init-firewall.sh /usr/local/bin/init-firewall.sh
 COPY post-create.sh /usr/local/bin/devc-post-create.sh
+COPY post-start.sh /usr/local/bin/devc-post-start.sh
 COPY claude-backup.sh /usr/local/bin/devc-claude-backup.sh
 COPY profile-path.sh /etc/profile.d/10-devc-path.sh
 # Root-owned inside a venv the dev user owns, so `pip install -U pip` cannot
@@ -301,6 +302,7 @@ COPY pip-shim.sh /opt/venv/bin/pip3
 RUN chmod 0644 /etc/profile.d/10-devc-path.sh \
     && chmod 0755 /opt/venv/bin/pip /opt/venv/bin/pip3 \
     && chmod 0755 /usr/local/bin/init-firewall.sh /usr/local/bin/devc-post-create.sh \
+                  /usr/local/bin/devc-post-start.sh \
                   /usr/local/bin/devc-claude-backup.sh \
     && printf '%s\n' "$USERNAME ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh \"\"" \
          > /etc/sudoers.d/devc-firewall \

@@ -14,7 +14,7 @@
   "initializeCommand": "bash \"${localWorkspaceFolder}/.devcontainer/init-instance-id.sh\"",
 
   "postCreateCommand": "/usr/local/bin/devc-post-create.sh",
-  "postStartCommand": "sudo /usr/local/bin/init-firewall.sh || true; /usr/local/bin/devc-claude-backup.sh --start-daemon",
+  "postStartCommand": "/usr/local/bin/devc-post-start.sh",
   "waitFor": "postStartCommand",
 
   "customizations": {

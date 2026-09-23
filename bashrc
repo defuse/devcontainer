@@ -121,11 +121,20 @@ fi
 # init-firewall.sh drops this marker only after it verifies egress is actually
 # restricted. No marker means the sandbox is not sandboxing.
 if [ "${DEVCONTAINER:-}" = "true" ] && [ ! -e /run/devc-firewall-ok ]; then
-    printf '\033[1;31m'
-    printf 'WARNING: the egress firewall is NOT active in this container.\n'
-    printf 'Network access is unrestricted. Check the postStart logs, or run:\n'
-    printf '  sudo /usr/local/bin/init-firewall.sh\n'
-    printf '\033[0m'
+    if [ "${DEVC_FIREWALL:-on}" = "off" ]; then
+        # Asked for, via `devc --internet`. Still said every shell, because you
+        # should never be unsure which kind of container you are typing into --
+        # but not in red, or the real alarm below stops meaning anything.
+        printf '\033[1;33m'
+        printf 'Unfirewalled container: network access is unrestricted (devc --internet).\n'
+        printf '\033[0m'
+    else
+        printf '\033[1;31m'
+        printf 'WARNING: the egress firewall is NOT active in this container.\n'
+        printf 'Network access is unrestricted. Check the postStart logs, or run:\n'
+        printf '  sudo /usr/local/bin/init-firewall.sh\n'
+        printf '\033[0m'
+    fi
 fi
 
 # --- local overrides -------------------------------------------------------

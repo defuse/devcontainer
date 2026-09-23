@@ -5,21 +5,34 @@
 #   devc              install into the current directory
 #   devc <dir>        install into <dir>
 #   devc --force      overwrite an existing .devcontainer
+#   devc --internet   no egress firewall: the container reaches the whole
+#                     internet. For research, pentesting, anything the
+#                     allowlist would only get in the way of.
+#   devc --firewall   restore the default egress firewall
 #
 # The result is self-contained and safe to commit: no host paths, no
-# dependency on volumes or images from any other project.
+# dependency on volumes or images from any other project. The firewall choice
+# lives in the gitignored .env, so an unfirewalled setup is never what a
+# teammate gets when they clone.
 #
 set -euo pipefail
 
 SRC="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 force=0
+firewall=""
 target=""
 for arg in "$@"; do
     case "$arg" in
         -f|--force) force=1 ;;
+        --internet)
+            [ "$firewall" = "on" ] && { echo "devc: --internet and --firewall are opposites" >&2; exit 2; }
+            firewall=off ;;
+        --firewall)
+            [ "$firewall" = "off" ] && { echo "devc: --internet and --firewall are opposites" >&2; exit 2; }
+            firewall=on ;;
         -h|--help)
-            sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^#\s\?//'
+            sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^#\s\?//'
             exit 0
             ;;
         -*) echo "devc: unknown option: $arg" >&2; exit 2 ;;
@@ -29,6 +42,21 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+# Replace one assignment in .env, leaving every other line alone, and creating
+# the file if this is a fresh install. init-instance-id.sh preserves keys it
+# does not manage, so what we write here survives first launch.
+set_env_key() {
+    local file=$1 key=$2 value=$3 tmp
+    tmp="$file.devc-tmp-$$"
+    if [ -f "$file" ]; then
+        grep -vE "^${key}=" -- "$file" > "$tmp" || true
+    else
+        : > "$tmp"
+    fi
+    printf '%s=%s\n' "$key" "$value" >> "$tmp"
+    mv -- "$tmp" "$file"
+}
 
 target="${target:-$PWD}"
 [ -d "$target" ] || { echo "devc: no such directory: $target" >&2; exit 1; }
@@ -95,6 +123,23 @@ else
     echo "devc: created $dest"
 fi
 trap - EXIT
+
+if [ -n "$firewall" ]; then
+    set_env_key "$dest/.env" DEVC_FIREWALL "$firewall"
+fi
+
+# Report the effective mode every time, flag or no flag. It is sticky, it lives
+# in a gitignored file nobody reads, and "which container am I in" is exactly
+# the thing you do not want to be guessing about later.
+# A fresh install has no .env yet -- init-instance-id.sh writes it at first
+# launch -- and under `set -e` with pipefail an unreadable file here would kill
+# the script after it had already done its work.
+effective=$(sed -n 's/^DEVC_FIREWALL=//p' "$dest/.env" 2>/dev/null | head -1 || true)
+case "${effective:-on}" in
+    off) echo "devc: egress firewall OFF -- this container gets the whole internet" ;;
+      *) echo "devc: egress firewall on (allowed-domains.txt)" ;;
+esac
+
 echo
 echo "Next:"
 echo "  code \"$target\"      then: Dev Containers: Reopen in Container"

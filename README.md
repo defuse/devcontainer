@@ -110,6 +110,41 @@ Two properties are deliberate and worth understanding before you change them:
 If the firewall is not active, every new shell prints a red warning. Treat that
 as "this container is not a sandbox right now".
 
+### Turning it off on purpose
+
+Some work needs the open internet — reading research, pulling from hosts you
+cannot enumerate ahead of time, pentesting. For those projects:
+
+```
+devc --internet <dir>     # no egress firewall
+devc --firewall <dir>     # put it back
+```
+
+`devc` prints the effective mode on every run, flag or no flag, so it is never
+a property you have to go and look up.
+
+Three things make this safer than it sounds:
+
+- **The choice lives in the gitignored `.env`**, not in `devcontainer.json`. It
+  survives a `devc --force` template upgrade, and it never reaches anyone who
+  clones the repo — they get the firewalled default, which is the right way
+  round for a mistake to fall.
+- **The banner changes rather than disappearing.** An opted-out container says
+  so in yellow in every shell. The red alarm is kept for a firewall that was
+  supposed to be up and is not, so the two never look alike and the red one
+  keeps meaning something.
+- **The decision is made before `sudo`, not inside it.** `post-start.sh` reads
+  `DEVC_FIREWALL` and then either calls `init-firewall.sh` or does not.
+  `init-firewall.sh` itself still takes no arguments and still reads nothing
+  from the environment, because sudo resets it — so this adds no new way for
+  something inside the container to talk to a root process.
+
+What it does not change: `NET_ADMIN` is still granted, so you can raise the
+firewall by hand mid-session with `sudo /usr/local/bin/init-firewall.sh` if you
+change your mind. And an agent in an `--internet` container has the open
+internet, which is the entire point — do not run one on a repo you would not
+want reaching the network.
+
 Known rough edge: hosts behind large CDNs (PyPI, crates.io) rotate their A
 records, so a fetch will occasionally hit an address that was not resolved at
 boot. `sudo /usr/local/bin/init-firewall.sh` re-resolves everything.
