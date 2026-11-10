@@ -369,7 +369,18 @@ if [ -n "$C1" ]; then
     head1 "3c. Backup daemon"
     check "backup loop running" "$(dexec "$C1" 'pgrep -f "devc-claude-backup.sh --loop" >/dev/null && echo y || echo n')" "y"
 
-    head1 "3d. Agent CLIs: current, and configured"
+    head1 "3d. Statusline"
+    check "statusline installed"         "$(dexec "$C1" 'git -C ~/.claude rev-parse -q --verify HEAD >/dev/null && echo y || echo n')" "y"
+    check "settings point at it"         "$(dexec "$C1" 'jq -r .statusLine.command ~/.claude/settings.json')" "~/.claude/statusline.sh"
+    # Behind the firewall, so this also proves github.com is reachable for it.
+    check "update-statusline works"      "$(dexec "$C1" 'update-statusline' | grep -c 'up to date')" "1"
+    # The backup restores the scripts without .git. update-statusline has to
+    # turn that back into a checkout rather than refuse to touch it.
+    dexec "$C1" 'mv ~/.claude/.git /tmp/devc-statusline-git'
+    check "reinstalls over a bare copy"  "$(dexec "$C1" 'update-statusline >/dev/null && git -C ~/.claude status --porcelain | wc -l')" "0"
+    dexec "$C1" 'rm -rf /tmp/devc-statusline-git'
+
+    head1 "3e. Agent CLIs: current, and configured"
     # Installed natively, not from npm: the npm route cannot self-update here,
     # because NPM_CONFIG_MIN_RELEASE_AGE pins updates to a two-week-old release
     # and NPM_CONFIG_IGNORE_SCRIPTS skips the postinstall that puts the real
@@ -392,7 +403,7 @@ if [ -n "$C1" ]; then
     # the turn itself. post-create.sh turns them off.
     check "prompt suggestions off"       "$(dexec "$C1" 'jq -r ".promptSuggestionEnabled" ~/.claude/settings.json')" "false"
 
-    head1 "3e. Supply-chain policy"
+    head1 "3f. Supply-chain policy"
     # The whole point is that these are on by default, in a login shell, with
     # no per-project setup. If any of them reads empty the policy is off.
     check "npm release-age window set"   "$(dexec "$C1" 'npm config get min-release-age')" "14"

@@ -294,6 +294,7 @@ COPY init-firewall.sh /usr/local/bin/init-firewall.sh
 COPY post-create.sh /usr/local/bin/devc-post-create.sh
 COPY post-start.sh /usr/local/bin/devc-post-start.sh
 COPY claude-backup.sh /usr/local/bin/devc-claude-backup.sh
+COPY update-statusline.sh /usr/local/bin/update-statusline
 COPY profile-path.sh /etc/profile.d/10-devc-path.sh
 # Root-owned inside a venv the dev user owns, so `pip install -U pip` cannot
 # quietly replace the shim with stock pip.
@@ -304,6 +305,7 @@ RUN chmod 0644 /etc/profile.d/10-devc-path.sh \
     && chmod 0755 /usr/local/bin/init-firewall.sh /usr/local/bin/devc-post-create.sh \
                   /usr/local/bin/devc-post-start.sh \
                   /usr/local/bin/devc-claude-backup.sh \
+                  /usr/local/bin/update-statusline \
     && printf '%s\n' "$USERNAME ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh \"\"" \
          > /etc/sudoers.d/devc-firewall \
     && chmod 0440 /etc/sudoers.d/devc-firewall \

@@ -11,32 +11,15 @@ set -uo pipefail
 
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 SETTINGS_FILE="$CLAUDE_DIR/settings.json"
-STATUSLINE_REPO="${DEVC_STATUSLINE_REPO:-}"
 DOTFILES_REPO="${DEVC_DOTFILES_REPO:-}"
 
 log() { echo "[devc] $*"; }
 
 # ---------------------------------------------------------------------------
-# Claude statusline. The repo is checked out *into* ~/.claude, which already
-# exists as a volume, so init+fetch+checkout rather than a plain clone.
+# Claude statusline. Its own command so it can be re-run by hand later as
+# `update-statusline`; a failure here is logged and otherwise ignored.
 # ---------------------------------------------------------------------------
-if [ -n "$STATUSLINE_REPO" ]; then
-    mkdir -p "$CLAUDE_DIR"
-    if [ -f "$CLAUDE_DIR/statusline.sh" ]; then
-        log "statusline already present, updating"
-        git -C "$CLAUDE_DIR" pull --ff-only origin main || log "statusline update failed, keeping existing copy"
-    else
-        log "installing statusline from $STATUSLINE_REPO"
-        if git -C "$CLAUDE_DIR" init -q \
-           && git -C "$CLAUDE_DIR" remote add origin "$STATUSLINE_REPO" \
-           && git -C "$CLAUDE_DIR" fetch -q origin \
-           && git -C "$CLAUDE_DIR" checkout -q -t origin/main; then
-            log "statusline installed"
-        else
-            log "statusline install failed; continuing without it"
-        fi
-    fi
-fi
+/usr/local/bin/update-statusline || true
 
 # ---------------------------------------------------------------------------
 # Claude settings. Merge rather than overwrite so a re-run never clobbers

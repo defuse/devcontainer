@@ -349,9 +349,12 @@ Manual control:
 - **Per project**: add an executable `.devcontainer/post-create.local.sh`. It
   runs unprivileged at postCreate and is gitignored, which also keeps the
   Dockerfile byte-identical across projects so Docker reuses the layer cache.
-- **Personal tooling**: `DEVC_STATUSLINE_REPO` and `DEVC_DOTFILES_REPO` in
-  `devcontainer.json` are cloned at postCreate. Blank them out to skip. The
-  dotfiles repo is expected to contain a `vimrc` file and a `vim/` directory.
+- **Personal tooling**: `DEVC_STATUSLINE_REPO` and `DEVC_DOTFILES_REPO` are
+  cloned at postCreate; set either to empty in `.devcontainer/.env` to skip it.
+  The dotfiles repo is expected to contain a `vimrc` file and a `vim/`
+  directory. The statusline is re-pulled on every rebuild, and
+  `update-statusline` pulls it into a running container — Claude picks up the
+  new version on its next refresh, no restart needed.
 - **Shell**: drop a `~/.bashrc.local` in the container for local overrides.
 - **Timezone**: inherited from the host `TZ`, falling back to `America/Edmonton`.
 
