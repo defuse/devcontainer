@@ -4,6 +4,14 @@ A polyglot development container with a default-deny egress firewall, intended
 for running coding agents with permission prompts turned off. Open the project
 in VS Code and choose **Dev Containers: Reopen in Container**.
 
+> [!WARNING]
+> This container is not a security boundary. An agent inside it can edit the
+> container's own definition — this `.devcontainer` directory sits in the
+> workspace it has write access to — and its changes take effect the next time
+> the container is rebuilt. That is one of several ways it could escape. The
+> container is meant to stop accidental harm to files outside it, like a stray
+> `rm -rf`, not to hold an agent that is trying to get out.
+
 Nothing here depends on anything outside this directory — no prebuilt base
 image, no shared volumes, no host paths — so it is safe to commit into a
 project and share.
@@ -108,7 +116,7 @@ Two properties are deliberate and worth understanding before you change them:
   anything.
 
 If the firewall is not active, every new shell prints a red warning. Treat that
-as "this container is not a sandbox right now".
+as "the network is wide open right now".
 
 ### Turning it off on purpose
 
