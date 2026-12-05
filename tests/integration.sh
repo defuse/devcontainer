@@ -365,6 +365,27 @@ if [ -n "$C1" ]; then
     # firewall that is already up.
     check "post-start skips when off"   "$(docker exec -u node -e DEVC_FIREWALL=off "$C1" bash -lc '/usr/local/bin/devc-post-start.sh 2>&1 | grep -c unrestricted')" "1"
     check "skipping leaves rules alone" "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 8 https://example.com && echo reachable || echo blocked')" "blocked"
+    # A re-run starts under the previous run's DROP policies, since flushing
+    # rules does not reset them. It used to lose GitHub's ranges that way and
+    # still report success.
+    check "re-run succeeds"              "$(dexec "$C1" 'sudo -n /usr/local/bin/init-firewall.sh >/dev/null 2>&1; echo $?')" "0"
+    check "re-run keeps GitHub"          "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 15 https://api.github.com && echo reachable || echo blocked')" "reachable"
+    check "re-run keeps example.com out" "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 8 https://example.com && echo reachable || echo blocked')" "blocked"
+    # A run that fails part way must leave traffic blocked, not open. Feed it
+    # an allowlist that cannot resolve; only root can, as sudo resets the
+    # environment.
+    docker exec -u root "$C1" sh -c 'echo nonexistent.invalid > /tmp/devc-bad-allowlist'
+    check "failed run exits non-zero"    "$(docker exec -u root -e DEVC_DOMAINS_FILE=/tmp/devc-bad-allowlist "$C1" /usr/local/bin/init-firewall.sh >/dev/null 2>&1; echo $?)" "1"
+    check "failed run leaves DROP"       "$(docker exec -u root "$C1" iptables -S OUTPUT 2>/dev/null | head -1)" "-P OUTPUT DROP"
+    check "failed run blocks example.com" "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 8 https://example.com && echo reachable || echo blocked')" "blocked"
+    check "failed run has its banner"    "$(docker exec -u node "$C1" bash -ic 'true' 2>&1 | grep -c 'failed to start')" "1"
+    check "re-run recovers"              "$(dexec "$C1" 'sudo -n /usr/local/bin/init-firewall.sh >/dev/null 2>&1 && [ -e /run/devc-firewall-ok ] && [ ! -e /run/devc-firewall-failed ] && echo y || echo n')" "y"
+    check "GitHub back after recovery"   "$(dexec "$C1" 'curl -s -o /dev/null --connect-timeout 15 https://api.github.com && echo reachable || echo blocked')" "reachable"
+    docker exec -u root "$C1" rm -f /tmp/devc-bad-allowlist
+    # node can signal its own sudo, which passes the signal on. Killing a run
+    # part way must also end blocked, and say so.
+    check "killed run fails closed"      "$(dexec "$C1" 'sudo -n /usr/local/bin/init-firewall.sh >/dev/null 2>&1 & p=$!; sleep 1.5; kill -TERM $p; wait $p; sleep 3; [ -e /run/devc-firewall-failed ] && echo y || echo n')" "y"
+    check "re-run after kill recovers"   "$(dexec "$C1" 'sudo -n /usr/local/bin/init-firewall.sh >/dev/null 2>&1 && [ -e /run/devc-firewall-ok ] && echo y || echo n')" "y"
 
     head1 "3c. Backup daemon"
     check "backup loop running" "$(dexec "$C1" 'pgrep -f "devc-claude-backup.sh --loop" >/dev/null && echo y || echo n')" "y"

@@ -115,8 +115,13 @@ Two properties are deliberate and worth understanding before you change them:
   of it, because this is the property that makes the rest of the firewall mean
   anything.
 
-If the firewall is not active, every new shell prints a red warning. Treat that
-as "the network is wide open right now".
+A run that fails part way fails closed: it sets every policy to DROP, so
+whatever it had allowed by then still works and nothing else does, and every
+new shell says so in red. Re-running it recovers. One hostname that will not
+resolve is only a warning, so a dead entry in the list cannot cause this.
+
+If instead the red warning says the firewall is *not active*, nothing is
+blocking anything. Treat that as "the network is wide open right now".
 
 ### Turning it off on purpose
 
